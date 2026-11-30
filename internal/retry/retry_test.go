@@ -43,26 +43,26 @@ func TestDo_Results_RepeatOnlyRetriable(t *testing.T) {
 		{
 			name:    "success first time makes one call and no pause",
 			results: []error{nil},
-			delays:  retry.DefaultDelays,
+			delays:  retry.DefaultDelays(),
 			wantAt:  []time.Duration{0},
 		},
 		{
 			name:    "retriable all the way pauses 1s 3s 5s",
 			results: []error{errTemporary},
-			delays:  retry.DefaultDelays,
+			delays:  retry.DefaultDelays(),
 			wantAt:  []time.Duration{0, time.Second, 4 * time.Second, 9 * time.Second},
 			wantErr: errTemporary,
 		},
 		{
 			name:    "success on the third call stops there",
 			results: []error{errTemporary, errTemporary, nil},
-			delays:  retry.DefaultDelays,
+			delays:  retry.DefaultDelays(),
 			wantAt:  []time.Duration{0, time.Second, 4 * time.Second},
 		},
 		{
 			name:    "non-retriable after a retriable stops there",
 			results: []error{errTemporary, errPermanent},
-			delays:  retry.DefaultDelays,
+			delays:  retry.DefaultDelays(),
 			wantAt:  []time.Duration{0, time.Second},
 			wantErr: errPermanent,
 		},
@@ -92,7 +92,7 @@ func TestDo_NonRetriable_ReturnsErrorUnchanged(t *testing.T) {
 	errPermanent := errors.New("permanent")
 	calls := 0
 
-	err := retry.Do(t.Context(), retry.DefaultDelays, isTemporary, func() error {
+	err := retry.Do(t.Context(), retry.DefaultDelays(), isTemporary, func() error {
 		calls++
 		return errPermanent
 	})
@@ -105,7 +105,7 @@ func TestDo_Exhausted_NamesAttemptCount(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := &attempts{results: []error{errTemporary}, start: time.Now()}
 
-		err := retry.Do(t.Context(), retry.DefaultDelays, isTemporary, a.op)
+		err := retry.Do(t.Context(), retry.DefaultDelays(), isTemporary, a.op)
 
 		assert.ErrorContains(t, err, "after 4 attempts")
 	})
@@ -137,7 +137,7 @@ func TestDo_CancelDuringPause_StopsAtOnce(t *testing.T) {
 		time.AfterFunc(500*time.Millisecond, cancel)
 		a := &attempts{results: []error{errTemporary}, start: start}
 
-		err := retry.Do(ctx, retry.DefaultDelays, isTemporary, a.op)
+		err := retry.Do(ctx, retry.DefaultDelays(), isTemporary, a.op)
 
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.ErrorIs(t, err, errTemporary)
@@ -171,11 +171,18 @@ func TestDo_AlreadyCancelled_MakesFirstAttemptOnly(t *testing.T) {
 		cancel()
 		a := &attempts{results: []error{errTemporary}, start: start}
 
-		err := retry.Do(ctx, retry.DefaultDelays, isTemporary, a.op)
+		err := retry.Do(ctx, retry.DefaultDelays(), isTemporary, a.op)
 
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.ErrorIs(t, err, errTemporary)
 		assert.Zero(t, time.Since(start))
 		assert.Equal(t, []time.Duration{0}, a.at)
 	})
+}
+
+func TestDefaultDelays_CallerChangesResult_NextCallUnchanged(t *testing.T) {
+	got := retry.DefaultDelays()
+	got[0] = time.Hour
+
+	assert.Equal(t, []time.Duration{time.Second, 3 * time.Second, 5 * time.Second}, retry.DefaultDelays())
 }
