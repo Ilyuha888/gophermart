@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/Ilyuha888/gophermart/internal/storage"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -18,15 +19,22 @@ type Auth interface {
 	UserID(token string) (int64, error)
 }
 
+// Orders takes order numbers from users and lists them back.
+type Orders interface {
+	Upload(ctx context.Context, userID int64, number string) error
+	List(ctx context.Context, userID int64) ([]storage.Order, error)
+}
+
 // handlers holds what every endpoint needs, so each one is a plain method.
 type handlers struct {
-	auth Auth
-	log  *slog.Logger
+	auth   Auth
+	orders Orders
+	log    *slog.Logger
 }
 
 // NewRouter returns the routes of the API.
-func NewRouter(auth Auth, lg *slog.Logger) http.Handler {
-	h := &handlers{auth: auth, log: lg}
+func NewRouter(auth Auth, orders Orders, lg *slog.Logger) http.Handler {
+	h := &handlers{auth: auth, orders: orders, log: lg}
 
 	r := chi.NewRouter()
 	// First, so it also records the 404s and 405s chi answers.
@@ -34,5 +42,11 @@ func NewRouter(auth Auth, lg *slog.Logger) http.Handler {
 
 	r.Post("/api/user/register", h.register)
 	r.Post("/api/user/login", h.login)
+
+	r.Group(func(r chi.Router) {
+		r.Use(RequireAuth(auth))
+		r.Post("/api/user/orders", h.uploadOrder)
+		r.Get("/api/user/orders", h.listOrders)
+	})
 	return r
 }
