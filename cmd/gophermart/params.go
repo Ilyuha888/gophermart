@@ -40,6 +40,9 @@ func parseParams(args []string) (params, error) {
 	if v := os.Getenv("DATABASE_URI"); v != "" {
 		p.databaseURI = v
 	}
+	if p.databaseURI == "" {
+		return p, errors.New("neither -d nor DATABASE_URI is set")
+	}
 	if v := os.Getenv("ACCRUAL_SYSTEM_ADDRESS"); v != "" {
 		p.accrualAddress = v
 	}

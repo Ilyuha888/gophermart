@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -15,10 +16,15 @@ import (
 	"time"
 
 	"github.com/Ilyuha888/gophermart/internal/logger"
+	"github.com/Ilyuha888/gophermart/internal/storage/database"
 )
 
 // shutdownTimeout bounds the wait for requests in flight after a signal.
 const shutdownTimeout = 10 * time.Second
+
+// startupTimeout bounds opening the database: a server that never answers would otherwise hold
+// the start for as long as its connect hangs.
+const startupTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -41,6 +47,19 @@ func run() error {
 	// From here on a signal no longer kills the process: it only cancels ctx.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	openCtx, cancel := context.WithTimeout(ctx, startupTimeout)
+	defer cancel()
+	pool, err := database.Open(openCtx, p.databaseURI)
+	if err != nil && ctx.Err() != nil {
+		lg.Info("stopped during startup", "err", err)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	// Deferred before the server starts, so it runs after Shutdown: no request outlives the pool.
+	defer pool.Close()
 
 	lg.Info("listening", "address", p.runAddress)
 	srv := &http.Server{Addr: p.runAddress, Handler: http.NewServeMux()}
