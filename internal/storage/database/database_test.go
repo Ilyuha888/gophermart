@@ -6,7 +6,6 @@ package database
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -19,8 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ilyuha888/gophermart/internal/pgtest"
 	"github.com/jackc/pgerrcode"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -28,39 +27,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newDatabaseDSN creates a throwaway database, so tests never add tables to the one
-// TEST_DATABASE_DSN names and always start with no tables. The DSN must be in URL form: its
-// path is replaced.
-func newDatabaseDSN(t *testing.T) string {
-	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_DSN")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_DSN is not set")
-	}
-	target, err := url.Parse(dsn)
-	require.NoError(t, err)
-
-	admin, err := pgx.Connect(t.Context(), dsn)
-	require.NoError(t, err)
-	// t.Context is already done when cleanups run.
-	t.Cleanup(func() { assert.NoError(t, admin.Close(context.Background())) })
-
-	name := fmt.Sprintf("test_%s", strings.ToLower(rand.Text()))
-	_, err = admin.Exec(t.Context(), fmt.Sprintf("CREATE DATABASE %s", name))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := admin.Exec(context.Background(), fmt.Sprintf("DROP DATABASE %s WITH (FORCE)", name))
-		assert.NoError(t, err)
-	})
-
-	target.Path = name
-	return target.String()
-}
-
 // plainDatabase opens a throwaway database with no migrations, for failures any table can produce.
 func plainDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), newDatabaseDSN(t))
+	pool, err := pgxpool.New(t.Context(), pgtest.NewDatabaseDSN(t))
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return pool
@@ -83,7 +53,7 @@ func appliedVersions(t *testing.T, pool *pgxpool.Pool) int {
 var tables = []string{"users", "orders", "withdrawals"}
 
 func TestOpen_SecondOpen_AppliesNothing(t *testing.T) {
-	dsn := newDatabaseDSN(t)
+	dsn := pgtest.NewDatabaseDSN(t)
 
 	first, err := Open(t.Context(), dsn)
 	require.NoError(t, err)
@@ -104,7 +74,7 @@ func TestOpen_SecondOpen_AppliesNothing(t *testing.T) {
 }
 
 func TestMigrations_UpDownUp_LeavesTables(t *testing.T) {
-	pool, err := Open(t.Context(), newDatabaseDSN(t))
+	pool, err := Open(t.Context(), pgtest.NewDatabaseDSN(t))
 	require.NoError(t, err)
 	defer pool.Close()
 	provider, err := newProvider(stdlib.OpenDBFromPool(pool))
@@ -182,7 +152,7 @@ func TestMigrations_BadRows_Rejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pool, err := Open(t.Context(), newDatabaseDSN(t))
+			pool, err := Open(t.Context(), pgtest.NewDatabaseDSN(t))
 			require.NoError(t, err)
 			defer pool.Close()
 			for _, stmt := range tt.setup {
@@ -329,7 +299,7 @@ func TestOpen_RefusedConnection_StopsAtContextBound(t *testing.T) {
 
 func withDatabaseURL(t *testing.T, change func(u *url.URL)) string {
 	t.Helper()
-	u, err := url.Parse(newDatabaseDSN(t))
+	u, err := url.Parse(pgtest.NewDatabaseDSN(t))
 	require.NoError(t, err)
 	change(u)
 	return u.String()

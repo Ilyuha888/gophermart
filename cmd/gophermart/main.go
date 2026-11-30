@@ -15,7 +15,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Ilyuha888/gophermart/internal/handler"
 	"github.com/Ilyuha888/gophermart/internal/logger"
+	"github.com/Ilyuha888/gophermart/internal/service"
+	"github.com/Ilyuha888/gophermart/internal/storage"
 	"github.com/Ilyuha888/gophermart/internal/storage/database"
 )
 
@@ -61,8 +64,14 @@ func run() error {
 	// Deferred before the server starts, so it runs after Shutdown: no request outlives the pool.
 	defer pool.Close()
 
+	st := storage.New(pool)
+	auth, err := service.NewAuth(st, []byte(p.jwtSecret))
+	if err != nil {
+		return fmt.Errorf("auth: %w", err)
+	}
+
 	lg.Info("listening", "address", p.runAddress)
-	srv := &http.Server{Addr: p.runAddress, Handler: http.NewServeMux()}
+	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, lg)}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 

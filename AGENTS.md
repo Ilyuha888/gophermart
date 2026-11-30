@@ -21,13 +21,15 @@ Directories marked *planned* do not exist yet; each appears with the PR that put
 - `internal/logger/` — the `log/slog` logger, ported from metrics-alerting (D8).
 - `internal/retry/` — repeats an operation that failed with a temporary error, with pauses
   of 1, 3 and 5 s; ported from metrics-alerting.
-- `internal/handler/` *planned* — chi router, middleware (gzip, request log, auth cookie → JWT
+- `internal/handler/` — chi router, middleware (gzip, request log, auth cookie → JWT
   → user id in the request context) and handlers: decode, map errors to HTTP codes, encode.
-- `internal/service/` *planned* — the rules: Luhn check, password hash (bcrypt), JWT, "enough
+- `internal/service/` — the rules: Luhn check, password hash (bcrypt), JWT, "enough
   points?".
 - `internal/storage/` — SQL over pgx, transactions.
 - `internal/storage/database/` — opens the pgx pool, retrying the first connection, and
   applies the goose migrations embedded from `migrations/`.
+- `internal/pgtest/` — test helper: a throwaway PostgreSQL database per test, from
+  `TEST_DATABASE_DSN`; tests skip without it.
 - `internal/accrual/` *planned* — the poller (ticker, worker pool, 429 pauses the whole pool)
   and the accrual HTTP client.
 - `docs/index.html` — the interactive design page, served by GitHub Pages from `/docs`.
