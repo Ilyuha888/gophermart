@@ -8,7 +8,7 @@ register, upload order numbers, see points the accrual system credits, and spend
 accrual system is a ready binary from the course. What the service does and every design
 decision: `README.md` and the interactive page `docs/index.html`.
 
-Module path is `github.com/Ilyuha888/gophermart`. `go.mod` comes with the first code PR.
+Module path is `github.com/Ilyuha888/gophermart`.
 
 ## Layout
 
@@ -18,6 +18,7 @@ Directories marked *planned* do not exist yet; each appears with the PR that put
   fixed by CI.
 - `cmd/accrual/` — the accrual system binaries from the template, one per OS. Not ours; do
   not edit.
+- `internal/logger/` — the `log/slog` logger, ported from metrics-alerting (D8).
 - `internal/handler/` *planned* — chi router, middleware (gzip, request log, auth cookie → JWT
   → user id in the request context) and handlers: decode, map errors to HTTP codes, encode.
 - `internal/service/` *planned* — the rules: Luhn check, password hash (bcrypt), JWT, "enough
@@ -33,8 +34,6 @@ Do not create a directory before something goes in it. Git does not track empty
 directories, and an empty package is noise.
 
 ## Commands
-
-Once `go.mod` exists:
 
 ```sh
 go build -o cmd/gophermart/gophermart ./cmd/gophermart   # the binary CI tests

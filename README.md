@@ -70,6 +70,7 @@ All endpoints except register and login need the auth cookie; without it they an
 | `-a` | `RUN_ADDRESS` | address and port the service listens on |
 | `-d` | `DATABASE_URI` | PostgreSQL connection string |
 | `-r` | `ACCRUAL_SYSTEM_ADDRESS` | address of the accrual system |
+| `-log-level` | — | log level: `debug`, `info` (default), `warn`, `error` |
 | — | `JWT_SECRET` | key that signs auth tokens; required, the service does not start without it |
 
 ## Decisions

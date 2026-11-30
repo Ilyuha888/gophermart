@@ -51,6 +51,8 @@ jobs:
           (cd cmd/accrual && chmod +x accrual_linux_amd64)
 
       - name: Test
+        env:
+          JWT_SECRET: gophermart-ci-test-secret
         run: |
           gophermarttest \
             -test.v -test.run=^TestGophermart$ \

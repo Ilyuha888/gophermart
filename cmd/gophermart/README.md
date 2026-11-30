@@ -1,4 +1,10 @@
+<!-- AI-log: written by an agent (Claude) from the owner's design; replaces the template's Russian text. -->
+
 # cmd/gophermart
 
-В данной директории будет содержаться код накопительной системы лояльности, который скомпилируется в бинарное
-приложение.
+The entry point of Gophermart, the loyalty points HTTP service.
+
+Run it with `JWT_SECRET` set; it does not start without it:
+`JWT_SECRET=<secret> go run ./cmd/gophermart -a localhost:8080 -d <postgres uri> -r <accrual address>`.
+Each flag has an environment variable that wins over it: `-a` `RUN_ADDRESS`, `-d` `DATABASE_URI`,
+`-r` `ACCRUAL_SYSTEM_ADDRESS`. `-log-level` sets the log level (default `info`); `-h` lists the flags.

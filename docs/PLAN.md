@@ -23,9 +23,9 @@ CI run of each PR shows the real result.
 
 **Scope:** `go.mod`; config from flags and env: `-a`/`RUN_ADDRESS`, `-d`/`DATABASE_URI`,
 `-r`/`ACCRUAL_SYSTEM_ADDRESS`, and `JWT_SECRET` (required); `log/slog` logger; thin `main` calling
-`run() error`; an HTTP server on chi with no routes yet; graceful stop on SIGINT/SIGTERM;
-`JWT_SECRET` env in the Test step of `.github/workflows/gophermart.yml` (D14); English
-`cmd/gophermart/README.md`.
+`run() error`; an HTTP server on an empty `http.ServeMux`, so every path answers 404; graceful
+stop on SIGINT/SIGTERM; `JWT_SECRET` env in the Test step of `.github/workflows/gophermart.yml`
+(D14); English `cmd/gophermart/README.md`.
 
 **Acceptance:**
 - Without `JWT_SECRET` the binary exits with an error that names the variable.
@@ -58,7 +58,8 @@ metrics-alerting; a storage type with the queries the next PRs need, added as th
 
 ## C3 auth
 
-**Scope:** `POST /api/user/register` and `POST /api/user/login`; bcrypt hash (D7); a JWT with
+**Scope:** the chi router in place of the empty `http.ServeMux`; `POST /api/user/register` and
+`POST /api/user/login`; bcrypt hash (D7); a JWT with
 the user id, valid 24 h, signed with `github.com/golang-jwt/jwt/v5`, in an HttpOnly cookie (D2); auth middleware that checks the cookie and
 puts the user id in the request context.
 
