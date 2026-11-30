@@ -32,8 +32,8 @@ func TestParseParams_ValidInput_ReturnsParams(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			env:  map[string]string{"JWT_SECRET": "s"},
-			want: params{runAddress: "localhost:8080", jwtSecret: "s", logLevel: slog.LevelInfo},
+			env:  map[string]string{"DATABASE_URI": "postgres://env/db", "JWT_SECRET": "s"},
+			want: params{runAddress: "localhost:8080", databaseURI: "postgres://env/db", jwtSecret: "s", logLevel: slog.LevelInfo},
 		},
 		{
 			name: "flags only",
@@ -43,9 +43,9 @@ func TestParseParams_ValidInput_ReturnsParams(t *testing.T) {
 		},
 		{
 			name: "env RUN_ADDRESS beats flag",
-			args: []string{"-a", "127.0.0.1:9090"},
+			args: []string{"-a", "127.0.0.1:9090", "-d", "postgres://flag/db"},
 			env:  map[string]string{"RUN_ADDRESS": "0.0.0.0:7070", "JWT_SECRET": "s"},
-			want: params{runAddress: "0.0.0.0:7070", jwtSecret: "s"},
+			want: params{runAddress: "0.0.0.0:7070", databaseURI: "postgres://flag/db", jwtSecret: "s"},
 		},
 		{
 			name: "env DATABASE_URI beats flag",
@@ -55,14 +55,15 @@ func TestParseParams_ValidInput_ReturnsParams(t *testing.T) {
 		},
 		{
 			name: "env ACCRUAL_SYSTEM_ADDRESS beats flag",
-			args: []string{"-r", "http://flag:8081"},
+			args: []string{"-r", "http://flag:8081", "-d", "postgres://flag/db"},
 			env:  map[string]string{"ACCRUAL_SYSTEM_ADDRESS": "http://env:8082", "JWT_SECRET": "s"},
-			want: params{runAddress: "localhost:8080", accrualAddress: "http://env:8082", jwtSecret: "s"},
+			want: params{runAddress: "localhost:8080", databaseURI: "postgres://flag/db", accrualAddress: "http://env:8082", jwtSecret: "s"},
 		},
 		{
 			name: "env address beats default",
+			args: []string{"-d", "postgres://flag/db"},
 			env:  map[string]string{"RUN_ADDRESS": "0.0.0.0:7070", "JWT_SECRET": "s"},
-			want: params{runAddress: "0.0.0.0:7070", jwtSecret: "s"},
+			want: params{runAddress: "0.0.0.0:7070", databaseURI: "postgres://flag/db", jwtSecret: "s"},
 		},
 		{
 			name: "empty env vars behave as unset",
@@ -90,8 +91,10 @@ func TestParseParams_InvalidInput_ReturnsError(t *testing.T) {
 		env     map[string]string
 		wantErr string
 	}{
-		{name: "missing JWT_SECRET", wantErr: "JWT_SECRET"},
-		{name: "empty JWT_SECRET", env: map[string]string{"JWT_SECRET": ""}, wantErr: "JWT_SECRET"},
+		{name: "missing JWT_SECRET", args: []string{"-d", "postgres://flag/db"}, wantErr: "JWT_SECRET"},
+		{name: "empty JWT_SECRET", args: []string{"-d", "postgres://flag/db"}, env: map[string]string{"JWT_SECRET": ""}, wantErr: "JWT_SECRET"},
+		{name: "missing DATABASE_URI", env: map[string]string{"JWT_SECRET": "s"}, wantErr: "DATABASE_URI"},
+		{name: "empty DATABASE_URI", env: map[string]string{"DATABASE_URI": "", "JWT_SECRET": "s"}, wantErr: "DATABASE_URI"},
 		{
 			name:    "unknown log level",
 			args:    []string{"-log-level", "loud"},

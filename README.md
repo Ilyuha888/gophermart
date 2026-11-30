@@ -68,7 +68,7 @@ All endpoints except register and login need the auth cookie; without it they an
 | Flag | Environment variable | Meaning |
 |---|---|---|
 | `-a` | `RUN_ADDRESS` | address and port the service listens on |
-| `-d` | `DATABASE_URI` | PostgreSQL connection string |
+| `-d` | `DATABASE_URI` | PostgreSQL connection string; required, the service does not start without it |
 | `-r` | `ACCRUAL_SYSTEM_ADDRESS` | address of the accrual system |
 | `-log-level` | — | log level: `debug`, `info` (default), `warn`, `error` |
 | — | `JWT_SECRET` | key that signs auth tokens; required, the service does not start without it |
@@ -96,7 +96,7 @@ All endpoints except register and login need the auth cookie; without it they an
 - **D13 Packages:** `internal/handler`, `internal/service`, `internal/storage`,
   `internal/accrual`.
 - **D14 JWT secret:** required `JWT_SECRET` env var; CI sets it in the Test step of the
-  gophermart workflow, added together with the auth code.
+  gophermart workflow.
 
 ## Updating the template
 
