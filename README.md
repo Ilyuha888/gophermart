@@ -12,7 +12,7 @@ decided; the code arrives in a stack of pull requests.
 
 Interactive design page, with a step-by-step walk through every request:
 [docs/index.html](docs/index.html) (source in the repo), also served at
-<https://ilyuha888.github.io/gophermart/> once the docs are merged to `master`.
+<https://ilyuha888.github.io/gophermart/>.
 
 The order of the code pull requests and what each must pass: [docs/PLAN.md](docs/PLAN.md).
 
@@ -47,7 +47,7 @@ flowchart LR
 
 The accrual poller takes orders that are not final from the database, so the database is the
 queue and a restart loses nothing. A worker pool asks the accrual system about them; a 429
-answer pauses the whole pool for the `Retry-After` time.
+answer pauses the whole pool for the `Retry-After` time, an hour at most.
 
 ## API
 
@@ -55,6 +55,8 @@ All endpoints except register and login need the auth cookie; without it they an
 
 On any endpoint a body marked `Content-Encoding: gzip` that is not gzip gets 400, and any other
 encoding gets 415.
+
+Order numbers over 1000 digits get 422.
 
 | Endpoint | Codes |
 |---|---|

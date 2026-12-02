@@ -104,7 +104,7 @@ from the database and hands them to a worker pool (D3); 429 pauses the whole poo
 **Acceptance:**
 - Mapping as on the Data tab: 204 keeps NEW; REGISTERED and PROCESSING → PROCESSING; INVALID
   and PROCESSED are final; PROCESSED saves the accrual.
-- 429 with `Retry-After: N`: no worker sends a request for N seconds.
+- 429 with `Retry-After: N`: no worker sends a request for N seconds, an hour at most.
 - 500 or a network error: the order stays and is asked again on the next tick.
 - On SIGINT the poller stops; requests in flight finish; unfinished orders stay in the
   database for the next start.
@@ -129,7 +129,7 @@ worker can move forward.
 - Two withdrawals of one user at once cannot spend the same points: a test on a real
   PostgreSQL runs them in parallel and checks the balance never goes below 0.
 
-**New Go:** a transaction with a row lock (`SELECT … FOR UPDATE`) through pgx: begin, commit,
+**New Go:** a transaction with a row lock (`SELECT … FOR NO KEY UPDATE`) through pgx: begin, commit,
 rollback on every error path.
 
 **Autotest:** expected green: every endpoint of the task exists from here. The task says a
