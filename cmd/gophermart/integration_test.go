@@ -94,6 +94,14 @@ func send(ctx context.Context, client *http.Client, method, url, contentType, bo
 	return res.StatusCode, string(answer), err
 }
 
+func buildService(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "gophermart")
+	out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	return bin
+}
+
 func TestRun_OrderPaysForWithdrawal(t *testing.T) {
 	dsn := pgtest.NewDatabaseDSN(t)
 	accrualBin := filepath.Join("..", "accrual", fmt.Sprintf("accrual_%s_%s", runtime.GOOS, runtime.GOARCH))
@@ -103,10 +111,7 @@ func TestRun_OrderPaysForWithdrawal(t *testing.T) {
 	// Both processes inherit the environment, where a variable wins over the flag.
 	setEnv(t, map[string]string{"JWT_SECRET": "integration-test"})
 
-	bin := filepath.Join(t.TempDir(), "gophermart")
-	out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput()
-	require.NoError(t, err, "%s", out)
-
+	bin := buildService(t)
 	accrualAddr := freeAddr(t)
 	accrualURL := fmt.Sprintf("http://%s", accrualAddr)
 	startProcess(t, accrualAddr, accrualBin, "-a", accrualAddr)
@@ -160,4 +165,24 @@ func TestRun_OrderPaysForWithdrawal(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		require.Fail(t, "still running after SIGINT")
 	}
+}
+
+func TestRun_HalfHeader_ConnectionClosed(t *testing.T) {
+	dsn := pgtest.NewDatabaseDSN(t)
+	setEnv(t, map[string]string{"JWT_SECRET": "integration-test"})
+	addr := freeAddr(t)
+	// Nothing is asked of the accrual system: there are no orders.
+	startProcess(t, addr, buildService(t), "-a", addr, "-d", dsn, "-r", freeAddr(t))
+
+	conn, err := net.Dial("tcp", addr)
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = io.WriteString(conn, "GET /api/user/orders HTTP/1.1\r\nHost: ")
+	require.NoError(t, err)
+
+	// Longer than the server waits for a header, shorter than for a whole request.
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(8*time.Second)))
+	_, err = io.ReadAll(conn)
+
+	assert.NoError(t, err, "the server still holds the connection")
 }

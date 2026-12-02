@@ -73,7 +73,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	// Deferred before the server starts, so it runs after Shutdown: no request outlives the pool.
+	// Deferred before the server starts, so it runs after Shutdown: only a request still running at
+	// the shutdown timeout outlives the pool.
 	defer pool.Close()
 
 	st := storage.New(pool)
@@ -97,7 +98,13 @@ func run() error {
 	}()
 
 	lg.Info("listening", "address", p.runAddress)
-	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, orders, balance, lg)}
+	srv := &http.Server{
+		Addr:              p.runAddress,
+		Handler:           handler.NewRouter(auth, orders, balance, lg),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 
