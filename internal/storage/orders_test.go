@@ -159,3 +159,92 @@ func TestStorage_OrdersByUser_ClosedPoolFails(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, orders)
 }
+
+func TestStorage_PendingOrders_UnfinishedOldestFirst(t *testing.T) {
+	pool := newPool(t)
+	st := storage.New(pool)
+	ann := newUser(t, st, "ann")
+	bob := newUser(t, st, "bob")
+	base := time.Date(2020, 12, 10, 15, 0, 0, 0, time.UTC)
+	orders := []struct {
+		userID     int64
+		number     string
+		status     string
+		uploadedAt time.Time
+	}{
+		{ann, "12345678903", "NEW", base.Add(3 * time.Hour)},
+		{bob, "9278923470", "PROCESSING", base.Add(time.Hour)},
+		{ann, "79927398713", "PROCESSED", base},
+		{ann, "4561261212345467", "INVALID", base},
+		{bob, "346436439", "NEW", base.Add(2 * time.Hour)},
+	}
+	for _, o := range orders {
+		require.NoError(t, st.AddOrder(t.Context(), o.userID, o.number))
+		setOrder(t, pool, o.number, o.status, nil, o.uploadedAt)
+	}
+
+	numbers, err := st.PendingOrders(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"9278923470", "346436439", "12345678903"}, numbers)
+}
+
+func TestStorage_PendingOrders_ClosedPoolFails(t *testing.T) {
+	pool := newPool(t)
+	st := storage.New(pool)
+	pool.Close()
+
+	numbers, err := st.PendingOrders(t.Context())
+
+	assert.Error(t, err)
+	assert.Nil(t, numbers)
+}
+
+func TestStorage_UpdateOrder_ChangesUnfinishedOnly(t *testing.T) {
+	pool := newPool(t)
+	st := storage.New(pool)
+	ann := newUser(t, st, "ann")
+	accrual, other := int64(50050), int64(1)
+
+	tests := []struct {
+		name        string
+		number      string
+		status      string
+		accrual     *int64
+		newStatus   string
+		newAccrual  *int64
+		wantStatus  string
+		wantAccrual *int64
+	}{
+		{name: "new to processing", number: "12345678903", status: "NEW", newStatus: "PROCESSING", wantStatus: "PROCESSING"},
+		{name: "new to processed", number: "9278923470", status: "NEW", newStatus: "PROCESSED", newAccrual: &accrual, wantStatus: "PROCESSED", wantAccrual: &accrual},
+		{name: "processing to processed", number: "79927398713", status: "PROCESSING", newStatus: "PROCESSED", newAccrual: &accrual, wantStatus: "PROCESSED", wantAccrual: &accrual},
+		{name: "processing to invalid", number: "346436439", status: "PROCESSING", newStatus: "INVALID", wantStatus: "INVALID"},
+		{name: "late processing after processed", number: "4561261212345467", status: "PROCESSED", accrual: &accrual, newStatus: "PROCESSING", wantStatus: "PROCESSED", wantAccrual: &accrual},
+		{name: "second processed keeps the first accrual", number: "18", status: "PROCESSED", accrual: &accrual, newStatus: "PROCESSED", newAccrual: &other, wantStatus: "PROCESSED", wantAccrual: &accrual},
+		{name: "late processing after invalid", number: "26", status: "INVALID", newStatus: "PROCESSING", wantStatus: "INVALID"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, st.AddOrder(t.Context(), ann, tt.number))
+			setOrder(t, pool, tt.number, tt.status, tt.accrual, time.Now())
+
+			require.NoError(t, st.UpdateOrder(t.Context(), tt.number, tt.newStatus, tt.newAccrual))
+
+			var status string
+			var got *int64
+			require.NoError(t, pool.QueryRow(t.Context(),
+				`SELECT status, accrual FROM orders WHERE number = $1`, tt.number).Scan(&status, &got))
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Equal(t, tt.wantAccrual, got)
+		})
+	}
+}
+
+func TestStorage_UpdateOrder_ClosedPoolFails(t *testing.T) {
+	pool := newPool(t)
+	st := storage.New(pool)
+	pool.Close()
+
+	assert.Error(t, st.UpdateOrder(t.Context(), "12345678903", "PROCESSING", nil))
+}

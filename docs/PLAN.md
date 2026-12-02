@@ -7,8 +7,7 @@ the previous branch. The course reviewer reviews the top PR; the owner merges th
 with a merge commit after the course accepts it. Design and decisions D1–D14: `README.md` and
 the [interactive page](index.html).
 
-After C4 the link to the top PR goes to the course for first feedback; the course asks for a
-first link within two weeks.
+After C7 the link to the top PR goes to the course.
 
 Every PR must keep these green: `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .`
 prints nothing, and the `go vet test` workflow (Practicum statictest).
@@ -95,8 +94,6 @@ orders are saved as NEW for the poller of C5.
 **New Go:** none; Luhn is arithmetic on digits.
 
 **Autotest:** expected red: orders stay NEW until C5 polls the accrual system.
-
-**Then:** the link to the top PR (C4) goes to the course for first feedback.
 
 ## C5 accrual
 

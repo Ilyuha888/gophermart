@@ -68,3 +68,31 @@ func (s *Storage) OrdersByUser(ctx context.Context, userID int64) ([]Order, erro
 	}
 	return orders, nil
 }
+
+// PendingOrders returns the numbers of orders without a final status, oldest first.
+func (s *Storage) PendingOrders(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT number FROM orders WHERE status IN ('NEW','PROCESSING') ORDER BY uploaded_at`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("pending orders: %w", err)
+	}
+	numbers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("pending orders: %w", err)
+	}
+	return numbers, nil
+}
+
+// UpdateOrder saves the status and the points of an order. An order with a final status stays as it
+// is: another worker's final answer came first.
+func (s *Storage) UpdateOrder(ctx context.Context, number, status string, accrual *int64) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE orders SET status = $2, accrual = $3 WHERE number = $1 AND status IN ('NEW','PROCESSING')`,
+		number, status, accrual,
+	)
+	if err != nil {
+		return fmt.Errorf("update order %q: %w", number, err)
+	}
+	return nil
+}

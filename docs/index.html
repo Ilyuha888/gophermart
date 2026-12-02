@@ -368,8 +368,8 @@ const scenarios = [
   { name: "Accrual poller", steps: [
     { on: ["config","poller"], edge: ["config","poller","start(ctx)"], title: "Started by main",
       text: S("Runs beside the HTTP server until the signal cancels its context.") },
-    { on: ["poller","storage","pg"], edge: ["poller","storage","pick NEW/PROCESSING"], title: "Tick: take a batch",
-      text: S("Oldest non-final orders first, a limited batch. The DB is the queue (D3): a restart loses nothing.") },
+    { on: ["poller","storage","pg"], edge: ["poller","storage","pick NEW/PROCESSING"], title: "Tick: take the queue",
+      text: S("Every non-final order, oldest first. The DB is the queue (D3): a restart loses nothing.") },
     { on: ["poller","aclient"], edge: ["poller","aclient","job → worker"], title: "Workers",
       text: S("A fixed pool of workers, each asks about one order at a time.") },
     { on: ["aclient","accrual"], edge: ["aclient","accrual","GET /api/orders/{n}"], title: "Ask the accrual system",

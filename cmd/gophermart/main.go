@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/Ilyuha888/gophermart/internal/accrual"
 	"github.com/Ilyuha888/gophermart/internal/handler"
 	"github.com/Ilyuha888/gophermart/internal/logger"
 	"github.com/Ilyuha888/gophermart/internal/service"
@@ -28,6 +30,11 @@ const shutdownTimeout = 10 * time.Second
 // startupTimeout bounds opening the database: a server that never answers would otherwise hold
 // the start for as long as its connect hangs.
 const startupTimeout = 10 * time.Second
+
+const (
+	pollInterval = time.Second
+	pollWorkers  = 5
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -46,6 +53,11 @@ func run() error {
 	}
 
 	lg := logger.New(p.logLevel)
+
+	client, err := accrual.NewClient(p.accrualAddress)
+	if err != nil {
+		return fmt.Errorf("accrual client, set -r or ACCRUAL_SYSTEM_ADDRESS: %w", err)
+	}
 
 	// From here on a signal no longer kills the process: it only cancels ctx.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -70,6 +82,18 @@ func run() error {
 		return fmt.Errorf("auth: %w", err)
 	}
 	orders := service.NewOrders(st)
+	poller, err := accrual.NewPoller(client, st, accrual.Config{Interval: pollInterval, Workers: pollWorkers}, lg)
+	if err != nil {
+		return fmt.Errorf("accrual poller: %w", err)
+	}
+
+	var polling sync.WaitGroup
+	polling.Go(func() { poller.Run(ctx) })
+	// Runs before pool.Close on every exit, a listen error included: the poller saves through the pool.
+	defer func() {
+		stop()
+		polling.Wait()
+	}()
 
 	lg.Info("listening", "address", p.runAddress)
 	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, orders, lg)}
