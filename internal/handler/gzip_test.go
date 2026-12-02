@@ -181,6 +181,7 @@ func TestWithGzip_ServeHTTP_CompressesOnlyJSONForGzipClients(t *testing.T) {
 			defer res.Body.Close()
 			body := readBody(t, res)
 			assert.Equal(t, tt.wantStatus, res.StatusCode)
+			assert.Equal(t, "Accept-Encoding", res.Header.Get("Vary"))
 			if !tt.wantGzip {
 				assert.Empty(t, res.Header.Get("Content-Encoding"))
 				assert.Equal(t, tt.wantBody, string(body))
@@ -205,6 +206,13 @@ func TestWithGzip_ServeHTTP_AcceptsOnlyGzipAndIdentityBodies(t *testing.T) {
 		{
 			name:            "gzip body reaches the handler decoded",
 			contentEncoding: "gzip",
+			body:            gzipString(t, "payload"),
+			wantStatus:      http.StatusOK,
+			wantBody:        "payload",
+		},
+		{
+			name:            "coding name in upper case",
+			contentEncoding: "GZIP",
 			body:            gzipString(t, "payload"),
 			wantStatus:      http.StatusOK,
 			wantBody:        "payload",
@@ -255,6 +263,7 @@ func TestWithGzip_ServeHTTP_AcceptsOnlyGzipAndIdentityBodies(t *testing.T) {
 			body := readBody(t, res)
 			assert.Equal(t, tt.wantStatus, res.StatusCode)
 			assert.Equal(t, tt.wantBody, string(body))
+			assert.Equal(t, "Accept-Encoding", res.Header.Get("Vary"))
 			assert.Equal(t, tt.wantAcceptEncoding, res.Header.Get("Accept-Encoding"))
 		})
 	}

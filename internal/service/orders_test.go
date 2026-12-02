@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,13 @@ func TestOrders_Upload_GoodNumberReachesStore(t *testing.T) {
 	}
 }
 
+func TestOrders_Upload_LongestNumberReachesStore(t *testing.T) {
+	store := &fakeOrders{}
+
+	assert.NoError(t, NewOrders(store).Upload(t.Context(), 7, strings.Repeat("0", 1000)))
+	assert.Len(t, store.number, 1000)
+}
+
 func TestOrders_Upload_StoreFailurePassesThrough(t *testing.T) {
 	down := errors.New("connection refused")
 	store := &fakeOrders{err: down}
@@ -80,6 +88,7 @@ func TestOrders_Upload_BadNumberNotStored(t *testing.T) {
 		{name: "letters", number: "abc"},
 		{name: "check digit off by one", number: "12345678904"},
 		{name: "trailing newline", number: "12345678903\n"},
+		{name: "1001 digits", number: strings.Repeat("0", 1001)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

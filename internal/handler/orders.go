@@ -43,6 +43,9 @@ func (h *handlers) uploadOrder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, service.ErrOrderTaken):
 		http.Error(w, "order uploaded by another user", http.StatusConflict)
 		return
+	case errors.Is(err, service.ErrNoUser):
+		http.Error(w, "user does not exist", http.StatusUnauthorized)
+		return
 	case err != nil:
 		h.log.Error("upload order", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

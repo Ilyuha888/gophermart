@@ -22,8 +22,14 @@ const tokenTTL = 24 * time.Hour
 // errors.Is matches it through every wrap.
 var ErrLoginTaken = storage.ErrLoginTaken
 
+// hashCost is one for real hashes and the decoy, so that comparing with either takes the same time.
+const hashCost = bcrypt.DefaultCost
+
+// maxPasswordLen is how many bytes bcrypt hashes; a compare ignores the rest.
+const maxPasswordLen = 72
+
 // ErrBadCredentials means the login is unknown or the password is wrong. Both get this one error,
-// so a caller cannot tell which logins exist.
+// after the same work, so Login does not tell which logins exist.
 var ErrBadCredentials = errors.New("wrong login or password")
 
 // ErrPasswordTooLong means the password is over the 72 bytes bcrypt hashes. It is bcrypt's error
@@ -41,6 +47,8 @@ type Auth struct {
 	users  UserStore
 	secret []byte
 	ttl    time.Duration
+	// decoy is the hash Login compares with when the login is unknown.
+	decoy []byte
 }
 
 // NewAuth returns an Auth that keeps users in users and signs tokens with secret. An empty secret
@@ -50,13 +58,17 @@ func NewAuth(users UserStore, secret []byte) (*Auth, error) {
 	if len(secret) == 0 {
 		return nil, errors.New("empty token secret")
 	}
-	return &Auth{users: users, secret: secret, ttl: tokenTTL}, nil
+	decoy, err := bcrypt.GenerateFromPassword([]byte("decoy"), hashCost)
+	if err != nil {
+		return nil, fmt.Errorf("hash decoy: %w", err)
+	}
+	return &Auth{users: users, secret: secret, ttl: tokenTTL, decoy: decoy}, nil
 }
 
 // Register adds a user and returns a token for it. A taken login gives ErrLoginTaken, a password
 // over 72 bytes ErrPasswordTooLong.
 func (a *Auth) Register(ctx context.Context, login, password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), hashCost)
 	if err != nil {
 		return "", fmt.Errorf("hash password: %w", err)
 	}
@@ -67,23 +79,29 @@ func (a *Auth) Register(ctx context.Context, login, password string) (string, er
 	return a.token(id)
 }
 
-// Login checks the password and returns a token. An unknown login or a wrong password gives
-// ErrBadCredentials.
+// Login checks the password and returns a token. An unknown login or a wrong password, also one
+// over 72 bytes, gives ErrBadCredentials.
 func (a *Auth) Login(ctx context.Context, login, password string) (string, error) {
 	u, err := a.users.UserByLogin(ctx, login)
-	if errors.Is(err, storage.ErrNotFound) {
-		return "", fmt.Errorf("%w: %w", ErrBadCredentials, err)
-	}
-	if err != nil {
+	hash := []byte(u.PasswordHash)
+	unknown := errors.Is(err, storage.ErrNotFound)
+	if unknown {
+		hash = a.decoy
+	} else if err != nil {
 		return "", err
 	}
-	err = bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password))
-	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+	cmpErr := bcrypt.CompareHashAndPassword(hash, []byte(password))
+	switch {
+	case cmpErr != nil && !errors.Is(cmpErr, bcrypt.ErrMismatchedHashAndPassword):
+		// The hash is broken: the server's fault, not the client's.
+		return "", fmt.Errorf("check password of %q: %w", login, cmpErr)
+	case unknown:
 		return "", fmt.Errorf("%w: %w", ErrBadCredentials, err)
-	}
-	// Any other error means the stored hash is broken: the server's fault, not the client's.
-	if err != nil {
-		return "", fmt.Errorf("check password of %q: %w", login, err)
+	case cmpErr != nil:
+		return "", fmt.Errorf("%w: %w", ErrBadCredentials, cmpErr)
+	// After the compare, so that a long password takes as long as any other.
+	case len(password) > maxPasswordLen:
+		return "", fmt.Errorf("%w: %w", ErrBadCredentials, ErrPasswordTooLong)
 	}
 	return a.token(u.ID)
 }

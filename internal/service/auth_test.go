@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,6 +143,14 @@ func TestAuth_Login_FailsWithCause(t *testing.T) {
 	}{
 		{name: "unknown login", users: usersWith(t, 1, "ann", "pw"), login: "bob", password: "pw", wantIs: storage.ErrNotFound, wantBadCreds: true},
 		{name: "wrong password", users: usersWith(t, 1, "ann", "pw"), login: "ann", password: "nope", wantIs: bcrypt.ErrMismatchedHashAndPassword, wantBadCreds: true},
+		{
+			name:         "right 72 bytes and a tail",
+			users:        usersWith(t, 1, "ann", strings.Repeat("a", 72)),
+			login:        "ann",
+			password:     strings.Repeat("a", 73),
+			wantIs:       ErrPasswordTooLong,
+			wantBadCreds: true,
+		},
 		{name: "storage error", users: &fakeUsers{err: dbErr}, login: "ann", password: "pw", wantIs: dbErr},
 		{
 			name:     "broken stored hash",
@@ -160,6 +169,38 @@ func TestAuth_Login_FailsWithCause(t *testing.T) {
 			assert.Empty(t, token)
 		})
 	}
+}
+
+func TestAuth_Login_UnknownLoginComparesWithDecoy(t *testing.T) {
+	auth := newAuth(t, &fakeUsers{})
+	auth.decoy = []byte("not a hash")
+
+	_, err := auth.Login(t.Context(), "bob", "pw")
+
+	assert.ErrorIs(t, err, bcrypt.ErrHashTooShort)
+}
+
+func TestAuth_Login_DecoyPasswordLogsNobodyIn(t *testing.T) {
+	auth := newAuth(t, &fakeUsers{})
+
+	token, err := auth.Login(t.Context(), "bob", "decoy")
+
+	assert.ErrorIs(t, err, ErrBadCredentials)
+	assert.Empty(t, token)
+}
+
+func TestAuth_Register_HashCostsAsMuchAsDecoy(t *testing.T) {
+	users := &fakeUsers{}
+	auth := newAuth(t, users)
+
+	_, err := auth.Register(t.Context(), "ann", "pw")
+
+	require.NoError(t, err)
+	stored, err := bcrypt.Cost([]byte(users.byLogin["ann"].PasswordHash))
+	require.NoError(t, err)
+	decoy, err := bcrypt.Cost(auth.decoy)
+	require.NoError(t, err)
+	assert.Equal(t, stored, decoy)
 }
 
 func signed(t *testing.T, method jwt.SigningMethod, key any, claims jwt.Claims) string {

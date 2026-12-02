@@ -4,9 +4,7 @@ package service
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/Ilyuha888/gophermart/internal/luhn"
 	"github.com/Ilyuha888/gophermart/internal/storage"
 )
 
@@ -40,12 +38,12 @@ func (b *Balance) Get(ctx context.Context, userID int64) (storage.Balance, error
 	return b.store.Balance(ctx, userID)
 }
 
-// Withdraw spends sum hundredths of a point of userID on order. A number that is not all digits or
-// fails the Luhn check gives ErrBadNumber, too few points ErrNotEnoughPoints, a number withdrawn to
-// before ErrWithdrawalExists.
+// Withdraw spends sum hundredths of a point of userID on order. A number that is not all digits,
+// fails the Luhn check or is longer than 1000 digits gives ErrBadNumber, too few points
+// ErrNotEnoughPoints, a number withdrawn to before ErrWithdrawalExists.
 func (b *Balance) Withdraw(ctx context.Context, userID int64, order string, sum int64) error {
-	if !luhn.Valid(order) {
-		return fmt.Errorf("%w: %q", ErrBadNumber, order)
+	if err := checkNumber(order); err != nil {
+		return err
 	}
 	return b.store.Withdraw(ctx, userID, order, sum)
 }

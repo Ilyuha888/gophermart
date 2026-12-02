@@ -52,7 +52,8 @@ func (gw *gzipResponseWriter) WriteHeader(code int) {
 // checks the request encoding first, so a rejection never goes through the gzip writer.
 func WithGzip(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch ce := r.Header.Get("Content-Encoding"); ce {
+		w.Header().Add("Vary", "Accept-Encoding")
+		switch ce := r.Header.Get("Content-Encoding"); strings.ToLower(ce) {
 		case "", "identity":
 		case "gzip":
 			zr, err := gzip.NewReader(r.Body)

@@ -68,6 +68,10 @@ func TestRouter_Register_AnswersPerOutcome(t *testing.T) {
 		{name: "bad JSON", body: `{"login":`, wantStatus: http.StatusBadRequest},
 		{name: "empty login", body: `{"login":"","password":"secret"}`, wantStatus: http.StatusBadRequest},
 		{name: "no password", body: `{"login":"ann"}`, wantStatus: http.StatusBadRequest},
+		{name: "NUL in the login", body: `{"login":"an\u0000n","password":"secret"}`, wantStatus: http.StatusBadRequest},
+		{name: "text after the JSON", body: goodBody + "garbage", wantStatus: http.StatusBadRequest},
+		{name: "second JSON value", body: goodBody + goodBody, wantStatus: http.StatusBadRequest},
+		{name: "spaces after the JSON", body: goodBody + " \n", wantStatus: http.StatusOK, wantCalled: true},
 	})
 }
 
@@ -81,5 +85,9 @@ func TestRouter_Login_AnswersPerOutcome(t *testing.T) {
 		{name: "bad JSON", body: `not json`, wantStatus: http.StatusBadRequest},
 		{name: "empty login", body: `{"login":"","password":"secret"}`, wantStatus: http.StatusBadRequest},
 		{name: "empty password", body: `{"login":"ann","password":""}`, wantStatus: http.StatusBadRequest},
+		{name: "NUL in the login", body: `{"login":"an\u0000n","password":"secret"}`, wantStatus: http.StatusBadRequest},
+		{name: "text after the JSON", body: goodBody + "garbage", wantStatus: http.StatusBadRequest},
+		{name: "second JSON value", body: goodBody + goodBody, wantStatus: http.StatusBadRequest},
+		{name: "spaces after the JSON", body: goodBody + " \n", wantStatus: http.StatusOK, wantCalled: true},
 	})
 }
