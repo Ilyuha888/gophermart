@@ -62,6 +62,14 @@ func TestStorage_AddOrder_TellsOwners(t *testing.T) {
 	assert.Empty(t, bobOrders)
 }
 
+func TestStorage_AddOrder_UnknownUserFails(t *testing.T) {
+	st := storage.New(newPool(t))
+
+	err := st.AddOrder(t.Context(), 42, "12345678903")
+
+	assert.ErrorIs(t, err, storage.ErrNoUser)
+}
+
 func TestStorage_AddOrder_UploadInFlightTellsOwner(t *testing.T) {
 	pool := newPool(t)
 	st := storage.New(pool)

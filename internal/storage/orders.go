@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ErrOrderExists means this user has already uploaded the order number.
@@ -16,6 +18,9 @@ var ErrOrderExists = errors.New("order already uploaded by this user")
 
 // ErrOrderTaken means another user has already uploaded the order number.
 var ErrOrderTaken = errors.New("order uploaded by another user")
+
+// ErrNoUser means no user has the id.
+var ErrNoUser = errors.New("no such user")
 
 // Order is a row of the orders table as its owner sees it.
 type Order struct {
@@ -27,12 +32,18 @@ type Order struct {
 }
 
 // AddOrder saves number as a NEW order of userID. A number this user uploaded before gives
-// ErrOrderExists, one another user uploaded ErrOrderTaken.
+// ErrOrderExists, one another user uploaded ErrOrderTaken. A userID that is not in users gives
+// ErrNoUser.
 func (s *Storage) AddOrder(ctx context.Context, userID int64, number string) error {
 	tag, err := s.pool.Exec(ctx,
 		`INSERT INTO orders (number, user_id) VALUES ($1, $2) ON CONFLICT (number) DO NOTHING`,
 		number, userID,
 	)
+	// user_id is the only foreign key of orders.
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.ForeignKeyViolation {
+		return fmt.Errorf("add order %q: %w: %w", number, ErrNoUser, err)
+	}
 	if err != nil {
 		return fmt.Errorf("add order %q: %w", number, err)
 	}

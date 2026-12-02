@@ -58,7 +58,7 @@ func (s *Storage) Withdraw(ctx context.Context, userID int64, order string, sum 
 	// After Commit it does nothing.
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID); err != nil {
 		return fmt.Errorf("withdraw to order %q: lock user %d: %w", order, userID, err)
 	}
 	// A statement of its own: its snapshot is taken once the lock is held, so it sees the withdrawal

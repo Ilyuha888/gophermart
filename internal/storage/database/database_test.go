@@ -20,9 +20,11 @@ import (
 
 	"github.com/Ilyuha888/gophermart/internal/pgtest"
 	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3/lock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -93,6 +95,41 @@ func TestMigrations_UpDownUp_LeavesTables(t *testing.T) {
 	for _, name := range tables {
 		assert.True(t, tableExists(t, pool, name), name)
 	}
+}
+
+func TestOpen_MigrationLockHeld_Waits(t *testing.T) {
+	dsn := pgtest.NewDatabaseDSN(t)
+	holder, err := pgx.Connect(t.Context(), dsn)
+	require.NoError(t, err)
+	defer holder.Close(context.Background())
+	_, err = holder.Exec(t.Context(), `SELECT pg_advisory_lock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	type opened struct {
+		pool *pgxpool.Pool
+		err  error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		pool, err := Open(t.Context(), dsn)
+		done <- opened{pool, err}
+	}()
+
+	select {
+	case <-done:
+		require.Fail(t, "Open did not wait for the lock")
+	case <-time.After(1500 * time.Millisecond):
+	}
+	var found *string
+	require.NoError(t, holder.QueryRow(t.Context(), `SELECT to_regclass('users')::text`).Scan(&found))
+	assert.Nil(t, found, "migrated while another service held the lock")
+	_, err = holder.Exec(t.Context(), `SELECT pg_advisory_unlock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	got := <-done
+	require.NoError(t, got.err)
+	defer got.pool.Close()
+	assert.True(t, tableExists(t, got.pool, "users"))
 }
 
 func TestMigrations_BadRows_Rejected(t *testing.T) {
