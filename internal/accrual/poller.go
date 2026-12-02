@@ -45,7 +45,7 @@ type Poller struct {
 // with no worker no order would ever be asked about.
 func NewPoller(src OrderSource, st OrderStore, cfg Config, lg *slog.Logger) (*Poller, error) {
 	if cfg.Interval <= 0 || cfg.Workers <= 0 {
-		return nil, fmt.Errorf("Interval and Workers must be positive, got %v and %d", cfg.Interval, cfg.Workers)
+		return nil, fmt.Errorf("interval and workers must be positive, got %v and %d", cfg.Interval, cfg.Workers)
 	}
 	return &Poller{src: src, store: st, cfg: cfg, log: lg}, nil
 }
