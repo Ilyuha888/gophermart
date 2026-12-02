@@ -22,8 +22,8 @@ Module path is `github.com/Ilyuha888/gophermart`.
 - `internal/handler/` — chi router, middleware (gzip, request log, auth cookie → JWT
   → user id in the request context) and handlers: decode, map errors to HTTP codes, encode.
 - `internal/service/` — the rules: order numbers through the Luhn check, password hash
-  (bcrypt), JWT, "enough points?".
-- `internal/luhn/` — the Luhn check of order numbers, for uploads now and withdrawals later.
+  (bcrypt), JWT.
+- `internal/luhn/` — the Luhn check of order numbers, for uploads and withdrawals.
 - `internal/storage/` — SQL over pgx, transactions.
 - `internal/storage/database/` — opens the pgx pool, retrying the first connection, and
   applies the goose migrations embedded from `migrations/`.

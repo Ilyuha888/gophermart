@@ -219,7 +219,7 @@ ol.journey .n { font: 700 12px ui-monospace, Menlo, monospace; color: var(--on);
               <div class="box" id="handler"><b>Handlers</b><span class="pkg">internal/handler</span>
                 <div class="what">decode JSON or text, map errors to HTTP codes, encode answers</div></div>
               <div class="box" id="service"><b>Service</b><span class="pkg">internal/service</span>
-                <div class="what">the rules: Luhn, password hash, JWT, “enough points?”</div></div>
+                <div class="what">the rules: Luhn, password hash, JWT</div></div>
               <div class="box" id="storage"><b>Storage</b><span class="pkg">internal/storage</span>
                 <div class="what">SQL over pgx; transactions; goose migrations</div></div>
             </div>
@@ -397,13 +397,13 @@ const scenarios = [
   ]},
   { name: "Withdraw", steps: [
     { on: ["client","mw","handler"], edge: ["client","mw","POST …/balance/withdraw"], title: "Authenticated request",
-      text: S("JSON <code>{order, sum}</code>. No valid cookie → <span class='r warn'>401</span>.") },
+      text: S("JSON <code>{order, sum}</code>. No valid cookie → <span class='r warn'>401</span>. Bad JSON or sum ≤ 0 → <span class='r bad'>400</span>.") },
     { on: ["service"], edge: ["handler","service","Withdraw(user, order, sum)"], title: "Check the order number",
-      text: S("Fails Luhn → <span class='r warn'>422</span>. Bad JSON or sum ≤ 0 → <span class='r bad'>400</span>.") },
+      text: S("Fails Luhn → <span class='r warn'>422</span>.") },
     { on: ["storage","pg"], edge: ["storage","pg","BEGIN; SELECT users … FOR UPDATE"], title: "Lock the user",
       text: S("A second withdrawal of the same user waits here until the first commits, so both cannot spend the same points.") },
     { on: ["storage","pg"], edge: ["storage","pg","SUM … ; INSERT withdrawal; COMMIT"], title: "Enough points?",
-      text: S("Balance computed inside the transaction. Not enough → rollback, <span class='r warn'>402</span>.") },
+      text: S("Balance computed inside the transaction. Not enough → rollback, <span class='r warn'>402</span>. Number used before → <span class='r warn'>422</span>.") },
     { on: ["handler","client"], edge: ["handler","client","200"], title: "Done",
       text: S("<span class='r ok'>200</span>. No external system is called for a withdrawal.") },
   ]},

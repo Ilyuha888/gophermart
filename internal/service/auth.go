@@ -1,6 +1,6 @@
 // AI-log: written by an agent (Claude) from the owner's design; the owner chose the type, the interface, the signatures, the errors and the token claims.
 
-// Package service holds the service's rules: passwords, tokens and order numbers now, points later.
+// Package service holds the service's rules: passwords, tokens and order numbers.
 package service
 
 import (
