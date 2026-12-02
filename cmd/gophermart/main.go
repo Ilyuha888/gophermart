@@ -69,9 +69,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("auth: %w", err)
 	}
+	orders := service.NewOrders(st)
 
 	lg.Info("listening", "address", p.runAddress)
-	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, lg)}
+	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, orders, lg)}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 

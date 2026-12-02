@@ -9,8 +9,11 @@ import (
 	"time"
 )
 
-// DefaultDelays are the pauses between attempts: three more after the first.
-var DefaultDelays = []time.Duration{time.Second, 3 * time.Second, 5 * time.Second}
+// DefaultDelays returns the pauses between attempts:
+// three more after the first. Each call gets its own slice.
+func DefaultDelays() []time.Duration {
+	return []time.Duration{time.Second, 3 * time.Second, 5 * time.Second}
+}
 
 // Do makes one attempt plus one per delay and returns as soon as an attempt succeeds. A
 // non-retriable error comes back unchanged, so a caller's errors.Is and its text stay as they were.

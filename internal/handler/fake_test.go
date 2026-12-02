@@ -1,4 +1,4 @@
-// AI-log: written by an agent (Claude) after the owner's metrics-alerting fakes; the owner chose a fake Auth over the real service for the endpoint tests.
+// AI-log: written by an agent (Claude) after the owner's metrics-alerting fakes; the owner chose fake Auth and Orders over the real services for the endpoint tests.
 
 package handler_test
 
@@ -6,13 +6,16 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+
+	"github.com/Ilyuha888/gophermart/internal/storage"
 )
 
 var discardLogger = slog.New(slog.DiscardHandler)
 
 type fakeAuth struct {
-	token string
-	err   error
+	token  string
+	userID int64
+	err    error
 
 	called          bool
 	login, password string
@@ -28,6 +31,28 @@ func (f *fakeAuth) Login(_ context.Context, login, password string) (string, err
 	return f.token, f.err
 }
 
-func (f *fakeAuth) UserID(string) (int64, error) {
-	return 0, errors.New("fakeAuth: UserID is not used by the router")
+func (f *fakeAuth) UserID(token string) (int64, error) {
+	if token != f.token {
+		return 0, errors.New("fakeAuth: unknown token")
+	}
+	return f.userID, nil
+}
+
+type fakeOrders struct {
+	orders []storage.Order
+	err    error
+
+	called bool
+	userID int64
+	number string
+}
+
+func (f *fakeOrders) Upload(_ context.Context, userID int64, number string) error {
+	f.called, f.userID, f.number = true, userID, number
+	return f.err
+}
+
+func (f *fakeOrders) List(_ context.Context, userID int64) ([]storage.Order, error) {
+	f.called, f.userID = true, userID
+	return f.orders, f.err
 }

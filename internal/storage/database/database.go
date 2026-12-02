@@ -28,7 +28,7 @@ var migrationFiles embed.FS
 // Open returns a pool that answered a ping and has every migration applied. The service cannot
 // serve without its tables, so the caller gets a ready pool or an error, never a half-ready one.
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	return open(ctx, dsn, retry.DefaultDelays)
+	return open(ctx, dsn, retry.DefaultDelays())
 }
 
 func open(ctx context.Context, dsn string, delays []time.Duration) (*pgxpool.Pool, error) {

@@ -34,7 +34,7 @@ func runUserCases(t *testing.T, path string, cases []userCase) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body))
 
-			handler.NewRouter(auth, discardLogger).ServeHTTP(rec, req)
+			handler.NewRouter(auth, &fakeOrders{}, discardLogger).ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			assert.Equal(t, tc.wantCalled, auth.called)
