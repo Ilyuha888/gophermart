@@ -4,9 +4,12 @@ package accrual
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -61,11 +64,7 @@ func TestNewClient_MalformedAddress_Fails(t *testing.T) {
 		{name: "misspelled scheme", address: "htp://localhost:8081"},
 		{name: "other scheme", address: "ftp://localhost:8081"},
 		{name: "scheme without a host", address: "http://"},
-		{name: "host without a scheme name", address: "://x"},
 		{name: "slash only", address: "/"},
-		{name: "leading space", address: " http://localhost:8081"},
-		{name: "space in the host", address: "http://local host:8081"},
-		{name: "letter in the port", address: "http://localhost:80a81"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,6 +73,93 @@ func TestNewClient_MalformedAddress_Fails(t *testing.T) {
 			assert.ErrorContains(t, err, tt.address)
 			assert.Nil(t, c)
 		})
+	}
+}
+
+func TestNewClient_NotURL_FailsWithoutAddress(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+	}{
+		{name: "host without a scheme name", address: "://user:secretpw@x"},
+		{name: "leading space", address: " http://user:secretpw@localhost:8081"},
+		{name: "space in the host", address: "http://user:secretpw@local host:8081"},
+		{name: "letter in the port", address: "http://user:secretpw@localhost:80a81"},
+		{name: "letter in the port, no scheme", address: "user:secretpw@localhost:80a81"},
+		{name: "bad escape in the password", address: "http://user:secretpw%zz@localhost"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewClient(tt.address)
+
+			assert.EqualError(t, err, "bad accrual system address: not a URL")
+			assert.Nil(t, c)
+		})
+	}
+}
+
+func TestNewClient_MalformedAddress_HidesCredentials(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+	}{
+		{name: "user and password", address: "ftp://user:secretpw@h"},
+		{name: "user only", address: "ftp://secretuser@h"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewClient(tt.address)
+
+			assert.EqualError(t, err, `bad accrual system address "ftp://h": want http:// or https:// and a host`)
+			assert.Nil(t, c)
+		})
+	}
+}
+
+func TestClient_Order_SendsCredentialsOfAddress(t *testing.T) {
+	var user, password string
+	var ok bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok = r.BasicAuth()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := NewClient(strings.Replace(srv.URL, "://", "://us%40er:secret%3Apw@", 1))
+	require.NoError(t, err)
+
+	_, err = c.Order(t.Context(), "1")
+
+	require.ErrorIs(t, err, ErrNotRegistered)
+	assert.True(t, ok)
+	assert.Equal(t, "us@er", user)
+	assert.Equal(t, "secret:pw", password)
+}
+
+func TestClient_Order_FailureHidesCredentials(t *testing.T) {
+	answers := []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{name: "no answer", handler: func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }},
+		{name: "500", handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }},
+		{name: "404", handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }},
+		{name: "200 without JSON", handler: func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "oops") }},
+	}
+	for _, userinfo := range []string{"user:secretpw", "secretuser"} {
+		for _, tt := range answers {
+			t.Run(fmt.Sprintf("%s for %s", tt.name, userinfo), func(t *testing.T) {
+				srv := httptest.NewServer(tt.handler)
+				t.Cleanup(srv.Close)
+				c, err := NewClient(strings.Replace(srv.URL, "://", fmt.Sprintf("://%s@", userinfo), 1))
+				require.NoError(t, err)
+
+				_, err = c.Order(t.Context(), "1")
+
+				require.Error(t, err)
+				assert.ErrorContains(t, err, "/api/orders/1")
+				assert.NotContains(t, err.Error(), "secret")
+			})
+		}
 	}
 }
 
@@ -143,7 +229,11 @@ func TestClient_Order_TooManyRequestsCarriesPause(t *testing.T) {
 		{name: "not a number", retryAfter: "soon", want: time.Minute},
 		{name: "negative", retryAfter: "-5", want: time.Minute},
 		{name: "date", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", want: time.Minute},
-		{name: "longer than a Duration holds", retryAfter: "9999999999999", want: time.Minute},
+		{name: "an hour", retryAfter: "3600", want: time.Hour},
+		{name: "over an hour", retryAfter: "3601", want: time.Hour},
+		{name: "largest 32-bit number", retryAfter: "4294967295", want: time.Hour},
+		{name: "longer than a Duration holds", retryAfter: "9999999999999", want: time.Hour},
+		{name: "over 64 bits", retryAfter: "99999999999999999999", want: time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,7 +293,32 @@ func TestClient_Order_NoServerFails(t *testing.T) {
 
 	_, err = c.Order(t.Context(), "1")
 
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, ErrUnavailable)
+	assert.ErrorIs(t, err, syscall.ECONNREFUSED)
+}
+
+func TestClient_Order_OnlyServerErrorIsUnavailable(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		want   bool
+	}{
+		{name: "500", status: http.StatusInternalServerError, want: true},
+		{name: "503", status: http.StatusServiceUnavailable, want: true},
+		{name: "499", status: 499},
+		{name: "404", status: http.StatusNotFound},
+		{name: "200 without JSON", status: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tt.status) })
+
+			_, err := c.Order(t.Context(), "1")
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want, errors.Is(err, ErrUnavailable), "%v", err)
+		})
+	}
 }
 
 func TestClient_Order_DoneContextCutsRequest(t *testing.T) {

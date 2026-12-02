@@ -20,8 +20,14 @@ import (
 // defaultRetryAfter is the pause after a 429 that does not say how long to wait.
 const defaultRetryAfter = 60 * time.Second
 
+// maxRetryAfter keeps one wrong header from stopping the polling for years.
+const maxRetryAfter = time.Hour
+
 // ErrNotRegistered means the accrual system does not know the order yet.
 var ErrNotRegistered = errors.New("order not registered in the accrual system")
+
+// ErrUnavailable means the accrual system gave no answer or failed with a 5xx.
+var ErrUnavailable = errors.New("accrual system unavailable")
 
 // TooManyRequestsError means the accrual system asks for no requests for RetryAfter.
 type TooManyRequestsError struct {
@@ -44,7 +50,9 @@ type Order struct {
 // Client asks the accrual system over HTTP.
 type Client struct {
 	baseURL string
-	http    *http.Client
+	// user is apart from baseURL, which errors print.
+	user *url.Userinfo
+	http *http.Client
 }
 
 // NewClient returns a Client for the accrual system at address. An address without a scheme gets
@@ -59,38 +67,48 @@ func NewClient(address string) (*Client, error) {
 	}
 	u, err := url.Parse(address)
 	if err != nil {
-		return nil, fmt.Errorf("bad accrual system address: %w", err)
+		// url.Error quotes the address as is, password included, so its text is dropped.
+		return nil, errors.New("bad accrual system address: not a URL")
 	}
+	user := u.User
+	u.User = nil
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("bad accrual system address %q: want http:// or https:// and a host", address)
+		return nil, fmt.Errorf("bad accrual system address %q: want http:// or https:// and a host", u)
 	}
-	return &Client{baseURL: strings.TrimSuffix(address, "/"), http: &http.Client{}}, nil
+	return &Client{baseURL: strings.TrimSuffix(u.String(), "/"), user: user, http: &http.Client{}}, nil
 }
 
 // Order asks about the order number. An order the accrual system does not know gives
-// ErrNotRegistered, a request over its limit TooManyRequestsError.
+// ErrNotRegistered, a request over its limit TooManyRequestsError, no answer or a 5xx
+// ErrUnavailable.
 func (c *Client) Order(ctx context.Context, number string) (Order, error) {
 	address := fmt.Sprintf("%s/api/orders/%s", c.baseURL, url.PathEscape(number))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return Order{}, fmt.Errorf("build request %s: %w", address, err)
 	}
+	if c.user != nil {
+		password, _ := c.user.Password()
+		req.SetBasicAuth(c.user.Username(), password)
+	}
 	// The client's error already names the method and the URL.
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Order{}, err
+		return Order{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	// Close alone may drop the connection; draining returns it to the pool for the next request.
 	defer io.Copy(io.Discard, resp.Body)
 
-	switch resp.StatusCode {
-	case http.StatusOK:
+	switch {
+	case resp.StatusCode == http.StatusOK:
 		return decodeOrder(address, resp.Body)
-	case http.StatusNoContent:
+	case resp.StatusCode == http.StatusNoContent:
 		return Order{}, ErrNotRegistered
-	case http.StatusTooManyRequests:
+	case resp.StatusCode == http.StatusTooManyRequests:
 		return Order{}, TooManyRequestsError{RetryAfter: retryAfter(resp.Header)}
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return Order{}, fmt.Errorf("get %s: %w: status %d", address, ErrUnavailable, resp.StatusCode)
 	default:
 		return Order{}, fmt.Errorf("get %s: status %d", address, resp.StatusCode)
 	}
@@ -121,11 +139,12 @@ func decodeOrder(address string, body io.Reader) (Order, error) {
 	return order, nil
 }
 
-// retryAfter reads whole seconds. 32 bits keep the Duration from overflowing.
+// retryAfter reads whole seconds and cuts them at maxRetryAfter.
 func retryAfter(h http.Header) time.Duration {
-	seconds, err := strconv.ParseUint(h.Get("Retry-After"), 10, 32)
-	if err != nil {
+	seconds, err := strconv.ParseUint(h.Get("Retry-After"), 10, 64)
+	// A number over 64 bits comes back as the largest one, with ErrRange.
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		return defaultRetryAfter
 	}
-	return time.Duration(seconds) * time.Second
+	return time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second
 }

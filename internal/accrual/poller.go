@@ -39,6 +39,8 @@ type Poller struct {
 	cfg   Config
 	log   *slog.Logger
 	pause pause
+	// outage is shared, so a failure every worker meets is logged once.
+	outage outage
 }
 
 // NewPoller rejects a config Run cannot serve: a ticker panics on a zero or negative interval, and
@@ -113,6 +115,20 @@ func (p *Poller) ask(ctx context.Context, number string) {
 
 	order, err := p.src.Order(reqCtx, number)
 	var tooMany TooManyRequestsError
+	switch {
+	case errors.Is(err, ErrUnavailable):
+		if p.outage.begin() {
+			p.log.Error("accrual system fails", "order", number, "err", err)
+		} else {
+			p.log.Debug("ask the accrual system", "order", number, "err", err)
+		}
+		return
+	case err == nil, errors.Is(err, ErrNotRegistered), errors.As(err, &tooMany):
+		if p.outage.end() {
+			p.log.Info("accrual system answers again")
+		}
+	}
+
 	switch {
 	case errors.Is(err, ErrNotRegistered):
 		return
