@@ -53,6 +53,9 @@ answer pauses the whole pool for the `Retry-After` time.
 
 All endpoints except register and login need the auth cookie; without it they answer 401.
 
+On any endpoint a body marked `Content-Encoding: gzip` that is not gzip gets 400, and any other
+encoding gets 415.
+
 | Endpoint | Codes |
 |---|---|
 | `POST /api/user/register` | 200 registered and logged in, 400 bad request, 409 login taken, 500 |

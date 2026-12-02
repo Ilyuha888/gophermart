@@ -138,11 +138,10 @@ client may compress requests; if the autotest does, it stays red until gzip in C
 ## C7 finish
 
 **Scope:** gzip for requests and answers; test coverage at 60% or above; a doc comment on
-every exported identifier; optional integration tests against a real database and the accrual
-binary.
+every exported identifier; an integration test against a real database and the accrual binary.
 
 **Acceptance:**
-- A gzipped request is read; an answer is gzipped when the client sends
+- A gzipped request is read; a JSON answer is gzipped when the client sends
   `Accept-Encoding: gzip`.
 - `go test -coverprofile=cover.out ./... && go tool cover -func=cover.out` shows a total of
   60% or above.
