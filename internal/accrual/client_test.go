@@ -1,0 +1,194 @@
+// AI-log: written by an agent (Claude) from the owner's design; the owner chose the answers the client must tell apart and the address rules.
+
+package accrual
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newTestClient(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	c, err := NewClient(srv.URL)
+	require.NoError(t, err)
+	return c
+}
+
+func TestNewClient_Address_GetsBaseURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		want    string
+	}{
+		{name: "no scheme", address: "localhost:8081", want: "http://localhost:8081"},
+		{name: "http kept", address: "http://localhost:8081", want: "http://localhost:8081"},
+		{name: "https kept", address: "https://accrual.example", want: "https://accrual.example"},
+		{name: "trailing slash dropped", address: "localhost:8081/", want: "http://localhost:8081"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewClient(tt.address)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, c.baseURL)
+		})
+	}
+}
+
+func TestNewClient_EmptyAddress_Fails(t *testing.T) {
+	c, err := NewClient("")
+
+	assert.Error(t, err)
+	assert.Nil(t, c)
+}
+
+func TestClient_Order_AsksByNumber(t *testing.T) {
+	tests := []struct {
+		name   string
+		number string
+		want   string
+	}{
+		{name: "digits", number: "12345678903", want: "/api/orders/12345678903"},
+		{name: "slash and question mark escaped", number: "1/2?3", want: "/api/orders/1%2F2%3F3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var method, uri string
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				method, uri = r.Method, r.RequestURI
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			_, err := c.Order(t.Context(), tt.number)
+
+			require.ErrorIs(t, err, ErrNotRegistered)
+			assert.Equal(t, http.MethodGet, method)
+			assert.Equal(t, tt.want, uri)
+		})
+	}
+}
+
+func TestClient_Order_DecodesAnswer(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want Order
+	}{
+		{name: "processed with accrual", body: `{"order":"1","status":"PROCESSED","accrual":500}`, want: Order{Status: "PROCESSED", Accrual: new(int64(50000))}},
+		{name: "fraction", body: `{"order":"1","status":"PROCESSED","accrual":729.98}`, want: Order{Status: "PROCESSED", Accrual: new(int64(72998))}},
+		{name: "float product below the hundredth", body: `{"order":"1","status":"PROCESSED","accrual":0.29}`, want: Order{Status: "PROCESSED", Accrual: new(int64(29))}},
+		{name: "zero accrual is not no accrual", body: `{"order":"1","status":"PROCESSED","accrual":0}`, want: Order{Status: "PROCESSED", Accrual: new(int64(0))}},
+		{name: "no accrual field", body: `{"order":"1","status":"REGISTERED"}`, want: Order{Status: "REGISTERED"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, tt.body)
+			})
+
+			got, err := c.Order(t.Context(), "1")
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestClient_Order_TooManyRequestsCarriesPause(t *testing.T) {
+	tests := []struct {
+		name       string
+		retryAfter string
+		want       time.Duration
+	}{
+		{name: "seconds", retryAfter: "7", want: 7 * time.Second},
+		{name: "zero", retryAfter: "0", want: 0},
+		{name: "no header", retryAfter: "", want: time.Minute},
+		{name: "not a number", retryAfter: "soon", want: time.Minute},
+		{name: "negative", retryAfter: "-5", want: time.Minute},
+		{name: "date", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", want: time.Minute},
+		{name: "longer than a Duration holds", retryAfter: "9999999999999", want: time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				if tt.retryAfter != "" {
+					w.Header().Set("Retry-After", tt.retryAfter)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+				fmt.Fprint(w, "No more than 10 requests per minute allowed")
+			})
+
+			_, err := c.Order(t.Context(), "1")
+
+			var tooMany TooManyRequestsError
+			require.ErrorAs(t, err, &tooMany)
+			assert.Equal(t, tt.want, tooMany.RetryAfter)
+		})
+	}
+}
+
+func TestClient_Order_BadAnswerFails(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "500", status: http.StatusInternalServerError},
+		{name: "200 without JSON", status: http.StatusOK, body: "oops"},
+		{name: "200 with no body", status: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				fmt.Fprint(w, tt.body)
+			})
+
+			_, err := c.Order(t.Context(), "1")
+
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, ErrNotRegistered)
+			var tooMany TooManyRequestsError
+			assert.NotErrorAs(t, err, &tooMany)
+		})
+	}
+}
+
+func TestClient_Order_NoServerFails(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	c, err := NewClient(srv.URL)
+	require.NoError(t, err)
+	srv.Close()
+
+	_, err = c.Order(t.Context(), "1")
+
+	assert.Error(t, err)
+}
+
+func TestClient_Order_DoneContextCutsRequest(t *testing.T) {
+	arrived := make(chan struct{})
+	c := newTestClient(t, func(_ http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		<-arrived
+		cancel()
+	}()
+
+	_, err := c.Order(ctx, "1")
+
+	assert.ErrorIs(t, err, context.Canceled)
+}

@@ -12,8 +12,6 @@ Module path is `github.com/Ilyuha888/gophermart`.
 
 ## Layout
 
-Directories marked *planned* do not exist yet; each appears with the PR that puts code in it.
-
 - `cmd/gophermart/` — entry point: flags and env, wiring, signal handling. Directory name is
   fixed by CI.
 - `cmd/accrual/` — the accrual system binaries from the template, one per OS. Not ours; do
@@ -31,7 +29,7 @@ Directories marked *planned* do not exist yet; each appears with the PR that put
   applies the goose migrations embedded from `migrations/`.
 - `internal/pgtest/` — test helper: a throwaway PostgreSQL database per test, from
   `TEST_DATABASE_DSN`; tests skip without it.
-- `internal/accrual/` *planned* — the poller (ticker, worker pool, 429 pauses the whole pool)
+- `internal/accrual/` — the poller (ticker, worker pool, 429 pauses the whole pool)
   and the accrual HTTP client.
 - `docs/index.html` — the interactive design page, served by GitHub Pages from `/docs`.
 
@@ -52,8 +50,9 @@ go vet ./...                                             # what CI runs, minus t
 gofmt -l -w .                                            # format
 ```
 
-The service needs `JWT_SECRET` in its environment (D14) and a database URI, `-d` or
-`DATABASE_URI`; it does not start without either.
+The service needs `JWT_SECRET` in its environment (D14), a database URI, `-d` or
+`DATABASE_URI`, and the accrual system address, `-r` or `ACCRUAL_SYSTEM_ADDRESS`; it does not
+start without any of them.
 
 ## CI
 
