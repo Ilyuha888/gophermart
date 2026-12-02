@@ -82,6 +82,7 @@ func run() error {
 		return fmt.Errorf("auth: %w", err)
 	}
 	orders := service.NewOrders(st)
+	balance := service.NewBalance(st)
 	poller, err := accrual.NewPoller(client, st, accrual.Config{Interval: pollInterval, Workers: pollWorkers}, lg)
 	if err != nil {
 		return fmt.Errorf("accrual poller: %w", err)
@@ -96,7 +97,7 @@ func run() error {
 	}()
 
 	lg.Info("listening", "address", p.runAddress)
-	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, orders, lg)}
+	srv := &http.Server{Addr: p.runAddress, Handler: handler.NewRouter(auth, orders, balance, lg)}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 

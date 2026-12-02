@@ -27,7 +27,7 @@ func serveOrders(t *testing.T, orders *fakeOrders, method string, body io.Reader
 	req := httptest.NewRequest(method, ordersPath, body)
 	req.AddCookie(&http.Cookie{Name: "token", Value: "tok"})
 	rec := httptest.NewRecorder()
-	handler.NewRouter(auth, orders, discardLogger).ServeHTTP(rec, req)
+	handler.NewRouter(auth, orders, &fakeBalance{}, discardLogger).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -130,7 +130,7 @@ func TestRouter_Orders_RejectsWithoutAuth(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 
-			handler.NewRouter(auth, orders, discardLogger).ServeHTTP(rec, req)
+			handler.NewRouter(auth, orders, &fakeBalance{}, discardLogger).ServeHTTP(rec, req)
 
 			require.Equal(t, http.StatusUnauthorized, rec.Code)
 			assert.False(t, orders.called)

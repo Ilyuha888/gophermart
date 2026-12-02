@@ -56,3 +56,29 @@ func (f *fakeOrders) List(_ context.Context, userID int64) ([]storage.Order, err
 	f.called, f.userID = true, userID
 	return f.orders, f.err
 }
+
+type fakeBalance struct {
+	balance     storage.Balance
+	withdrawals []storage.Withdrawal
+	err         error
+
+	called bool
+	userID int64
+	order  string
+	sum    int64
+}
+
+func (f *fakeBalance) Get(_ context.Context, userID int64) (storage.Balance, error) {
+	f.called, f.userID = true, userID
+	return f.balance, f.err
+}
+
+func (f *fakeBalance) Withdraw(_ context.Context, userID int64, order string, sum int64) error {
+	f.called, f.userID, f.order, f.sum = true, userID, order, sum
+	return f.err
+}
+
+func (f *fakeBalance) Withdrawals(_ context.Context, userID int64) ([]storage.Withdrawal, error) {
+	f.called, f.userID = true, userID
+	return f.withdrawals, f.err
+}
