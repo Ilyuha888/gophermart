@@ -30,9 +30,11 @@ func TestNewClient_Address_GetsBaseURL(t *testing.T) {
 		want    string
 	}{
 		{name: "no scheme", address: "localhost:8081", want: "http://localhost:8081"},
+		{name: "no scheme and no port", address: "localhost", want: "http://localhost"},
 		{name: "http kept", address: "http://localhost:8081", want: "http://localhost:8081"},
 		{name: "https kept", address: "https://accrual.example", want: "https://accrual.example"},
 		{name: "trailing slash dropped", address: "localhost:8081/", want: "http://localhost:8081"},
+		{name: "IPv6 host", address: "http://[::1]:8081", want: "http://[::1]:8081"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,6 +51,30 @@ func TestNewClient_EmptyAddress_Fails(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Nil(t, c)
+}
+
+func TestNewClient_MalformedAddress_Fails(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+	}{
+		{name: "misspelled scheme", address: "htp://localhost:8081"},
+		{name: "other scheme", address: "ftp://localhost:8081"},
+		{name: "scheme without a host", address: "http://"},
+		{name: "host without a scheme name", address: "://x"},
+		{name: "slash only", address: "/"},
+		{name: "leading space", address: " http://localhost:8081"},
+		{name: "space in the host", address: "http://local host:8081"},
+		{name: "letter in the port", address: "http://localhost:80a81"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewClient(tt.address)
+
+			assert.ErrorContains(t, err, tt.address)
+			assert.Nil(t, c)
+		})
+	}
 }
 
 func TestClient_Order_AsksByNumber(t *testing.T) {
@@ -87,6 +113,7 @@ func TestClient_Order_DecodesAnswer(t *testing.T) {
 		{name: "fraction", body: `{"order":"1","status":"PROCESSED","accrual":729.98}`, want: Order{Status: "PROCESSED", Accrual: new(int64(72998))}},
 		{name: "float product below the hundredth", body: `{"order":"1","status":"PROCESSED","accrual":0.29}`, want: Order{Status: "PROCESSED", Accrual: new(int64(29))}},
 		{name: "zero accrual is not no accrual", body: `{"order":"1","status":"PROCESSED","accrual":0}`, want: Order{Status: "PROCESSED", Accrual: new(int64(0))}},
+		{name: "largest accrual that fits", body: `{"order":"1","status":"PROCESSED","accrual":92233720368547744}`, want: Order{Status: "PROCESSED", Accrual: new(int64(9223372036854774784))}},
 		{name: "no accrual field", body: `{"order":"1","status":"REGISTERED"}`, want: Order{Status: "REGISTERED"}},
 	}
 	for _, tt := range tests {
@@ -146,6 +173,10 @@ func TestClient_Order_BadAnswerFails(t *testing.T) {
 		{name: "500", status: http.StatusInternalServerError},
 		{name: "200 without JSON", status: http.StatusOK, body: "oops"},
 		{name: "200 with no body", status: http.StatusOK},
+		{name: "negative accrual", status: http.StatusOK, body: `{"order":"1","status":"PROCESSED","accrual":-5}`},
+		{name: "smallest accrual that does not fit", status: http.StatusOK, body: `{"order":"1","status":"PROCESSED","accrual":92233720368547760}`},
+		{name: "accrual 1e17", status: http.StatusOK, body: `{"order":"1","status":"PROCESSED","accrual":1e17}`},
+		{name: "accrual 1e300", status: http.StatusOK, body: `{"order":"1","status":"PROCESSED","accrual":1e300}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

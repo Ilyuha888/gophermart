@@ -48,14 +48,21 @@ type Client struct {
 }
 
 // NewClient returns a Client for the accrual system at address. An address without a scheme gets
-// http://; an empty one is an error, since without it no order would ever get its points.
+// http://; an empty or malformed one is an error, since with it no order would ever get its points.
 func NewClient(address string) (*Client, error) {
 	if address == "" {
 		return nil, errors.New("empty accrual system address")
 	}
 	// url.Parse cannot tell: it reads localhost:8081 as scheme localhost.
 	if !strings.Contains(address, "://") {
-		address = "http://" + address
+		address = fmt.Sprintf("http://%s", address)
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return nil, fmt.Errorf("bad accrual system address: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("bad accrual system address %q: want http:// or https:// and a host", address)
 	}
 	return &Client{baseURL: strings.TrimSuffix(address, "/"), http: &http.Client{}}, nil
 }
@@ -99,8 +106,16 @@ func decodeOrder(address string, body io.Reader) (Order, error) {
 	}
 	order := Order{Status: answer.Status}
 	if answer.Accrual != nil {
+		if *answer.Accrual < 0 {
+			return Order{}, fmt.Errorf("decode %s: negative accrual %v", address, *answer.Accrual)
+		}
 		// Rounded, not truncated: 0.29*100 is 28.999999999999996 in float64.
-		hundredths := int64(math.Round(*answer.Accrual * 100))
+		rounded := math.Round(*answer.Accrual * 100)
+		// The result of converting a float64 that int64 cannot hold depends on the platform.
+		if rounded >= 1<<63 {
+			return Order{}, fmt.Errorf("decode %s: accrual %v too large", address, *answer.Accrual)
+		}
+		hundredths := int64(rounded)
 		order.Accrual = &hundredths
 	}
 	return order, nil

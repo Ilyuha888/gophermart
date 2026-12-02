@@ -108,9 +108,10 @@ func TestRun_OrderPaysForWithdrawal(t *testing.T) {
 	require.NoError(t, err, "%s", out)
 
 	accrualAddr := freeAddr(t)
+	accrualURL := fmt.Sprintf("http://%s", accrualAddr)
 	startProcess(t, accrualAddr, accrualBin, "-a", accrualAddr)
 	addr := freeAddr(t)
-	service := startProcess(t, addr, bin, "-a", addr, "-d", dsn, "-r", "http://"+accrualAddr)
+	service := startProcess(t, addr, bin, "-a", addr, "-d", dsn, "-r", accrualURL)
 
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
@@ -126,9 +127,9 @@ func TestRun_OrderPaysForWithdrawal(t *testing.T) {
 	api := "http://" + addr + "/api/user"
 
 	// SPECIFICATION.md does not describe these two calls; the course binary needs them to know an order.
-	call(http.StatusOK, http.MethodPost, "http://"+accrualAddr+"/api/goods", jsonType,
+	call(http.StatusOK, http.MethodPost, accrualURL+"/api/goods", jsonType,
 		`{"match":"Bork","reward":10,"reward_type":"%"}`)
-	call(http.StatusAccepted, http.MethodPost, "http://"+accrualAddr+"/api/orders", jsonType,
+	call(http.StatusAccepted, http.MethodPost, accrualURL+"/api/orders", jsonType,
 		`{"order":"12345678903","goods":[{"description":"Bork kettle","price":7000.55}]}`)
 
 	call(http.StatusOK, http.MethodPost, api+"/register", jsonType, `{"login":"ann","password":"pw"}`)
