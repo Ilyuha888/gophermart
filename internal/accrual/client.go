@@ -32,6 +32,10 @@ var ErrUnavailable = errors.New("accrual system unavailable")
 // TooManyRequestsError means the accrual system asks for no requests for RetryAfter.
 type TooManyRequestsError struct {
 	RetryAfter time.Duration
+	// Defaulted means the header was missing or not a number.
+	Defaulted bool
+	// Header is the raw Retry-After value, for the log.
+	Header string
 }
 
 // Error names the pause the accrual system asked for.
@@ -106,7 +110,8 @@ func (c *Client) Order(ctx context.Context, number string) (Order, error) {
 	case resp.StatusCode == http.StatusNoContent:
 		return Order{}, ErrNotRegistered
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return Order{}, TooManyRequestsError{RetryAfter: retryAfter(resp.Header)}
+		pause, defaulted := retryAfter(resp.Header)
+		return Order{}, TooManyRequestsError{RetryAfter: pause, Defaulted: defaulted, Header: resp.Header.Get("Retry-After")}
 	case resp.StatusCode >= http.StatusInternalServerError:
 		return Order{}, fmt.Errorf("get %s: %w: status %d", address, ErrUnavailable, resp.StatusCode)
 	default:
@@ -139,12 +144,13 @@ func decodeOrder(address string, body io.Reader) (Order, error) {
 	return order, nil
 }
 
-// retryAfter reads whole seconds and cuts them at maxRetryAfter.
-func retryAfter(h http.Header) time.Duration {
+// retryAfter reads whole seconds and cuts them at maxRetryAfter. defaulted reports that the header
+// gave no number and the pause is defaultRetryAfter.
+func retryAfter(h http.Header) (pause time.Duration, defaulted bool) {
 	seconds, err := strconv.ParseUint(h.Get("Retry-After"), 10, 64)
 	// A number over 64 bits comes back as the largest one, with ErrRange.
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
-		return defaultRetryAfter
+		return defaultRetryAfter, true
 	}
-	return time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second
+	return time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second, false
 }

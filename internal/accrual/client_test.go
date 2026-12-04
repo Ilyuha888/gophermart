@@ -219,16 +219,19 @@ func TestClient_Order_DecodesAnswer(t *testing.T) {
 
 func TestClient_Order_TooManyRequestsCarriesPause(t *testing.T) {
 	tests := []struct {
-		name       string
-		retryAfter string
-		want       time.Duration
+		name          string
+		retryAfter    string
+		want          time.Duration
+		wantDefaulted bool
 	}{
 		{name: "seconds", retryAfter: "7", want: 7 * time.Second},
+		{name: "thirty seconds", retryAfter: "30", want: 30 * time.Second},
 		{name: "zero", retryAfter: "0", want: 0},
-		{name: "no header", retryAfter: "", want: time.Minute},
-		{name: "not a number", retryAfter: "soon", want: time.Minute},
-		{name: "negative", retryAfter: "-5", want: time.Minute},
-		{name: "date", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", want: time.Minute},
+		{name: "no header", retryAfter: "", want: time.Minute, wantDefaulted: true},
+		{name: "not a number", retryAfter: "soon", want: time.Minute, wantDefaulted: true},
+		{name: "letters", retryAfter: "abc", want: time.Minute, wantDefaulted: true},
+		{name: "negative", retryAfter: "-5", want: time.Minute, wantDefaulted: true},
+		{name: "date", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT", want: time.Minute, wantDefaulted: true},
 		{name: "an hour", retryAfter: "3600", want: time.Hour},
 		{name: "over an hour", retryAfter: "3601", want: time.Hour},
 		{name: "largest 32-bit number", retryAfter: "4294967295", want: time.Hour},
@@ -250,6 +253,8 @@ func TestClient_Order_TooManyRequestsCarriesPause(t *testing.T) {
 			var tooMany TooManyRequestsError
 			require.ErrorAs(t, err, &tooMany)
 			assert.Equal(t, tt.want, tooMany.RetryAfter)
+			assert.Equal(t, tt.wantDefaulted, tooMany.Defaulted)
+			assert.Equal(t, tt.retryAfter, tooMany.Header)
 		})
 	}
 }

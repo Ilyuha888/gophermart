@@ -134,7 +134,9 @@ func (p *Poller) ask(ctx context.Context, number string) {
 		return
 	case errors.As(err, &tooMany):
 		p.pause.extend(tooMany.RetryAfter)
-		p.log.Warn("accrual system asks for a pause", "order", number, "pause", tooMany.RetryAfter)
+		p.log.Warn("accrual system asks for a pause", "order", number,
+			"pause", tooMany.RetryAfter, "defaulted", tooMany.Defaulted,
+			"retry_after", tooMany.Header)
 		return
 	case err != nil:
 		p.log.Error("ask the accrual system", "order", number, "err", err)

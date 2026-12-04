@@ -318,6 +318,42 @@ func TestPoller_Run_TooManyRequestsPausesEveryWorker(t *testing.T) {
 	})
 }
 
+func TestPoller_Run_TooManyRequestsLogsHeader(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     TooManyRequestsError
+		wantLog string
+	}{
+		{
+			name:    "header not a number",
+			err:     TooManyRequestsError{RetryAfter: time.Minute, Defaulted: true, Header: "abc"},
+			wantLog: `pause=1m0s defaulted=true retry_after=abc`,
+		},
+		{
+			name:    "no header",
+			err:     TooManyRequestsError{RetryAfter: time.Minute, Defaulted: true},
+			wantLog: `pause=1m0s defaulted=true retry_after=""`,
+		},
+		{
+			name:    "header in seconds",
+			err:     TooManyRequestsError{RetryAfter: 30 * time.Second, Header: "30"},
+			wantLog: `pause=30s defaulted=false retry_after=30`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				st := &fakeStore{ticks: [][]string{{"1"}}}
+				src := newFakeSource(firstThenProcessed(Order{}, tt.err))
+
+				logs, _ := runPoller(t, src, st, 1, 1500*time.Millisecond)
+
+				assert.Contains(t, logs, `level=WARN msg="accrual system asks for a pause" order=1 `+tt.wantLog, logs)
+			})
+		})
+	}
+}
+
 func TestPoller_Run_TooManyRequestsAsksSameOrderAfterPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		st := &fakeStore{ticks: [][]string{{"1"}, {"1"}}}
