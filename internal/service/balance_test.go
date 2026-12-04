@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,7 @@ func TestBalance_Withdraw_BadNumberNotStored(t *testing.T) {
 		{name: "empty", order: ""},
 		{name: "letters", order: "abc"},
 		{name: "check digit off by one", order: "2377225625"},
+		{name: "1001 digits", order: strings.Repeat("0", 1001)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,6 +87,13 @@ func TestBalance_Withdraw_BadNumberNotStored(t *testing.T) {
 			assert.False(t, store.called)
 		})
 	}
+}
+
+func TestBalance_Withdraw_LongestNumberReachesStore(t *testing.T) {
+	store := &fakeBalance{}
+
+	assert.NoError(t, NewBalance(store).Withdraw(t.Context(), 7, strings.Repeat("0", 1000), 100))
+	assert.Len(t, store.order, 1000)
 }
 
 func TestBalance_Get_ReturnsStoreAnswer(t *testing.T) {

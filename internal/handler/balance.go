@@ -47,7 +47,7 @@ func (h *handlers) getBalance(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) withdraw(w http.ResponseWriter, r *http.Request) {
 	var req withdrawRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		http.Error(w, fmt.Sprintf("bad JSON: %v", err), http.StatusBadRequest)
 		return
 	}

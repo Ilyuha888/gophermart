@@ -3,10 +3,10 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Ilyuha888/gophermart/internal/service"
 )
@@ -23,12 +23,17 @@ type credentials struct {
 // decodeCredentials answers 400 itself when the body is not usable; false means it did.
 func decodeCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
 	var c credentials
-	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+	if err := decodeJSON(r, &c); err != nil {
 		http.Error(w, fmt.Sprintf("bad JSON: %v", err), http.StatusBadRequest)
 		return c, false
 	}
 	if c.Login == "" || c.Password == "" {
 		http.Error(w, "login and password must not be empty", http.StatusBadRequest)
+		return c, false
+	}
+	// PostgreSQL text cannot hold a NUL.
+	if strings.ContainsRune(c.Login, 0) {
+		http.Error(w, "login must not contain NUL", http.StatusBadRequest)
 		return c, false
 	}
 	return c, true

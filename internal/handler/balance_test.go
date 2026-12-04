@@ -124,6 +124,8 @@ func TestRouter_Withdraw_BadRequestNotPassedOn(t *testing.T) {
 	}{
 		{name: "bad JSON", body: `{"order":`},
 		{name: "empty body", body: ""},
+		{name: "text after the JSON", body: `{"order":"2377225624","sum":751}garbage`},
+		{name: "second JSON value", body: `{"order":"2377225624","sum":751}{}`},
 		{name: "sum is a string", body: `{"order":"2377225624","sum":"751"}`},
 		{name: "no sum", body: `{"order":"2377225624"}`},
 		{name: "zero", body: `{"order":"2377225624","sum":0}`},

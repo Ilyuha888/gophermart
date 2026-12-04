@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -181,7 +183,7 @@ func TestPoller_Run_NoUsableAnswerAsksNextTick(t *testing.T) {
 		wantLog string
 	}{
 		{name: "not registered yet", err: ErrNotRegistered},
-		{name: "failed request", err: errors.New("status 500"), wantLog: "status 500"},
+		{name: "failed request", err: errors.New("status 404"), wantLog: "status 404"},
 		{name: "unknown status", answer: Order{Status: "DONE", Accrual: new(int64(1))}, wantLog: "DONE"},
 		{name: "empty status", answer: Order{}, wantLog: "unknown status"},
 	}
@@ -204,6 +206,59 @@ func TestPoller_Run_NoUsableAnswerAsksNextTick(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestPoller_Run_OutageLoggedOnceUntilAnswer(t *testing.T) {
+	failed := fmt.Errorf("%w: refused", ErrUnavailable)
+	tests := []struct {
+		name   string
+		answer Order
+		err    error
+		wantOn bool
+	}{
+		{name: "200 ends it", answer: Order{Status: "PROCESSING"}},
+		{name: "unknown status ends it", answer: Order{Status: "DONE"}},
+		{name: "204 ends it", err: ErrNotRegistered},
+		{name: "429 ends it", err: TooManyRequestsError{}},
+		{name: "other failed request leaves it", err: errors.New("status 404"), wantOn: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// The second tick answers, and the third fails again.
+				st := &fakeStore{ticks: [][]string{{"1", "2", "3", "4"}, {"1"}, {"1"}}}
+				start := time.Now()
+				src := newFakeSource(func(context.Context, string) (Order, error) {
+					if at := time.Since(start); at >= 2*time.Second && at < 3*time.Second {
+						return tt.answer, tt.err
+					}
+					return Order{}, failed
+				})
+
+				logs, _ := runPoller(t, src, st, 2, 3500*time.Millisecond)
+
+				require.Len(t, src.requests, 6)
+				wantBegins, wantEnds := 2, 1
+				if tt.wantOn {
+					wantBegins, wantEnds = 1, 0
+				}
+				assert.Equal(t, wantBegins, strings.Count(logs, `level=ERROR msg="accrual system fails"`), logs)
+				assert.Equal(t, wantEnds, strings.Count(logs, `level=INFO msg="accrual system answers again"`), logs)
+				assert.Contains(t, logs, "refused")
+				assert.NotContains(t, logs, `level=ERROR msg="ask the accrual system" order=2`)
+			})
+		})
+	}
+}
+
+func TestPoller_Run_HealthySystemLogsNoOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := &fakeStore{ticks: [][]string{{"1"}, {"2"}}}
+
+		logs, _ := runPoller(t, newFakeSource(processed), st, 2, 2500*time.Millisecond)
+
+		assert.NotContains(t, logs, "accrual system")
+	})
 }
 
 func TestPoller_Run_StoreErrorKeepsPolling(t *testing.T) {
@@ -261,6 +316,42 @@ func TestPoller_Run_TooManyRequestsPausesEveryWorker(t *testing.T) {
 		}
 		assert.Contains(t, logs, "level=WARN")
 	})
+}
+
+func TestPoller_Run_TooManyRequestsLogsHeader(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     TooManyRequestsError
+		wantLog string
+	}{
+		{
+			name:    "header not a number",
+			err:     TooManyRequestsError{RetryAfter: time.Minute, Defaulted: true, Header: "abc"},
+			wantLog: `pause=1m0s defaulted=true retry_after=abc`,
+		},
+		{
+			name:    "no header",
+			err:     TooManyRequestsError{RetryAfter: time.Minute, Defaulted: true},
+			wantLog: `pause=1m0s defaulted=true retry_after=""`,
+		},
+		{
+			name:    "header in seconds",
+			err:     TooManyRequestsError{RetryAfter: 30 * time.Second, Header: "30"},
+			wantLog: `pause=30s defaulted=false retry_after=30`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				st := &fakeStore{ticks: [][]string{{"1"}}}
+				src := newFakeSource(firstThenProcessed(Order{}, tt.err))
+
+				logs, _ := runPoller(t, src, st, 1, 1500*time.Millisecond)
+
+				assert.Contains(t, logs, `level=WARN msg="accrual system asks for a pause" order=1 `+tt.wantLog, logs)
+			})
+		})
+	}
 }
 
 func TestPoller_Run_TooManyRequestsAsksSameOrderAfterPause(t *testing.T) {

@@ -268,10 +268,10 @@ ol.journey .n { font: 700 12px ui-monospace, Menlo, monospace; color: var(--on);
       <tr><td>login</td><td class="mono">text UNIQUE</td><td>a duplicate → 409 on register</td></tr>
       <tr><td>password_hash</td><td class="mono">text</td><td>bcrypt (D7)</td></tr>
       <tr><td>created_at</td><td class="mono">timestamptz</td><td></td></tr>
-    </table><p class="hint">Row locked (<code>SELECT … FOR UPDATE</code>) during a withdrawal, so two withdrawals of one user run one after another (D4).</p></div>
+    </table><p class="hint">Row locked (<code>SELECT … FOR NO KEY UPDATE</code>) during a withdrawal, so two withdrawals of one user run one after another (D4).</p></div>
     <div class="card"><h3>orders</h3><table>
       <tr><th>column</th><th>type</th><th>why</th></tr>
-      <tr><td>number</td><td class="mono">text PK</td><td>digits of any length; numbers never repeat</td></tr>
+      <tr><td>number</td><td class="mono">text PK</td><td>digits, at most 1000; numbers never repeat</td></tr>
       <tr><td>user_id</td><td class="mono">bigint FK</td><td>whose order; 200 vs 409 on a repeat upload</td></tr>
       <tr><td>status</td><td class="mono">text</td><td>NEW · PROCESSING · INVALID · PROCESSED</td></tr>
       <tr><td>accrual</td><td class="mono">bigint NULL</td><td>hundredths; NULL = no points, field left out of JSON</td></tr>
@@ -287,7 +287,7 @@ ol.journey .n { font: 700 12px ui-monospace, Menlo, monospace; color: var(--on);
     </table><p class="hint">Index: (user_id, processed_at DESC).</p></div>
     <div class="card"><h3>Balance (computed, D4)</h3>
       <p class="mono" style="margin:4px 0">current = Σ orders.accrual (PROCESSED) − Σ withdrawals.sum<br>withdrawn = Σ withdrawals.sum</p>
-      <p class="hint">Measured on local Postgres: 0.87 ms for a user with 100 orders, 18 ms with 100 000 (research/balance-cost.sql).</p></div>
+      <p class="hint">Measured on local Postgres: 0.87 ms for a user with 100 orders, 18 ms with 100 000.</p></div>
   </div>
   <div class="card" style="margin-top:14px"><h3>Order status: ours vs the accrual system's (D10)</h3>
     <div class="flow"><span class="pill">NEW</span><span class="arrow">→</span><span class="pill">PROCESSING</span><span class="arrow">→</span><span class="pill final">INVALID</span><span class="arrow">or</span><span class="pill final">PROCESSED</span></div>
@@ -298,7 +298,7 @@ ol.journey .n { font: 700 12px ui-monospace, Menlo, monospace; color: var(--on);
       <tr><td>200 PROCESSING</td><td class="status">PROCESSING</td><td>yes</td></tr>
       <tr><td>200 INVALID</td><td class="status">INVALID</td><td>no, final</td></tr>
       <tr><td>200 PROCESSED (+ accrual)</td><td class="status">PROCESSED, accrual saved</td><td>no, final</td></tr>
-      <tr><td>429 + Retry-After</td><td class="status">unchanged</td><td>whole pool waits Retry-After seconds</td></tr>
+      <tr><td>429 + Retry-After</td><td class="status">unchanged</td><td>whole pool waits Retry-After seconds, an hour at most</td></tr>
       <tr><td>500 or network error</td><td class="status">unchanged</td><td>yes, next tick</td></tr>
     </table></div>
 </section>
@@ -319,11 +319,10 @@ ol.journey .n { font: 700 12px ui-monospace, Menlo, monospace; color: var(--on);
     <tr><td>D11</td><td>Withdrawal order number</td><td>unique; a repeat gets 422</td><td class="st-dec">decided</td></tr>
     <tr><td>D12</td><td>Withdraw: bad JSON or sum ≤ 0</td><td>400; 422 only for the order number</td><td class="st-dec">decided</td></tr>
     <tr><td>D13</td><td>Package names</td><td>internal/handler, service, storage, accrual, as on the scheme</td><td class="st-dec">decided</td></tr>
-    <tr><td>D14</td><td>JWT secret</td><td>required env var <code>JWT_SECRET</code>; the service does not start without it. CI will pass it in the Test step of the gophermart workflow, added with the auth code</td><td class="st-dec">decided</td></tr>
+    <tr><td>D14</td><td>JWT secret</td><td>required env var <code>JWT_SECRET</code>; the service does not start without it. CI passes it in the Test step of the gophermart workflow</td><td class="st-dec">decided</td></tr>
   </table></div>
   <div class="card" style="margin-top:14px"><h3>Beyond the task (out by default)</h3>
-    <ul><li>Logout: <code>token_version</code> in users + <code>POST /api/user/logout</code> (D2).</li>
-    <li>Integration tests against a real DB and the accrual binary: listed as optional in the task.</li></ul></div>
+    <ul><li>Logout: <code>token_version</code> in users + <code>POST /api/user/logout</code> (D2).</li></ul></div>
 </section>
 
 <script>
@@ -347,7 +346,7 @@ const scenarios = [
     { on: ["client","mw","handler"], edge: ["client","mw","POST /api/user/login"], title: "Request",
       text: S("Same body as register. Bad format → <span class='r bad'>400</span>.") },
     { on: ["service","storage","pg"], edge: ["storage","pg","SELECT by login"], title: "Find the user",
-      text: S("No such login → <span class='r warn'>401</span>. Same code as a wrong password, so a caller cannot probe logins.") },
+      text: S("No such login → <span class='r warn'>401</span>. Same code as a wrong password, and bcrypt compares a fixed hash, so the time is the same too.") },
     { on: ["service"], edge: ["pg","service","hash"], title: "Compare the password",
       text: S("bcrypt compares the hash. Mismatch → <span class='r warn'>401</span>.") },
     { on: ["handler","client"], edge: ["handler","client","200 + Set-Cookie"], title: "New JWT in the cookie",
@@ -375,7 +374,7 @@ const scenarios = [
     { on: ["aclient","accrual"], edge: ["aclient","accrual","GET /api/orders/{n}"], title: "Ask the accrual system",
       text: S("<span class='r ok'>200</span>: status (+ accrual). <span class='r'>204</span>: not registered yet, stays NEW. <span class='r bad'>500</span> or network error: try next tick.") },
     { on: ["aclient","poller"], edge: ["accrual","aclient","429 Retry-After: 60"], title: "Too many requests",
-      text: S("<span class='r warn'>429</span>: the whole pool pauses for Retry-After seconds, not just this worker; the limit is per service.") },
+      text: S("<span class='r warn'>429</span>: the whole pool pauses for Retry-After seconds, an hour at most, not just this worker; the limit is per service.") },
     { on: ["poller","storage","pg"], edge: ["poller","storage","UPDATE status, accrual"], title: "Save the result",
       text: S("Mapping on the Data tab (D10). INVALID and PROCESSED are final and leave the queue.") },
   ]},
@@ -400,7 +399,7 @@ const scenarios = [
       text: S("JSON <code>{order, sum}</code>. No valid cookie → <span class='r warn'>401</span>. Bad JSON or sum ≤ 0 → <span class='r bad'>400</span>.") },
     { on: ["service"], edge: ["handler","service","Withdraw(user, order, sum)"], title: "Check the order number",
       text: S("Fails Luhn → <span class='r warn'>422</span>.") },
-    { on: ["storage","pg"], edge: ["storage","pg","BEGIN; SELECT users … FOR UPDATE"], title: "Lock the user",
+    { on: ["storage","pg"], edge: ["storage","pg","BEGIN; SELECT users … FOR NO KEY UPDATE"], title: "Lock the user",
       text: S("A second withdrawal of the same user waits here until the first commits, so both cannot spend the same points.") },
     { on: ["storage","pg"], edge: ["storage","pg","SUM … ; INSERT withdrawal; COMMIT"], title: "Enough points?",
       text: S("Balance computed inside the transaction. Not enough → rollback, <span class='r warn'>402</span>. Number used before → <span class='r warn'>422</span>.") },

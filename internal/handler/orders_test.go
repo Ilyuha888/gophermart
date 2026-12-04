@@ -46,6 +46,8 @@ func TestRouter_UploadOrder_AnswersPerOutcome(t *testing.T) {
 			wantStatus: http.StatusConflict, wantCalled: true},
 		{name: "bad number", body: "12345678903", ordersErr: fmt.Errorf("%w: %q", service.ErrBadNumber, "12345678903"),
 			wantStatus: http.StatusUnprocessableEntity, wantCalled: true},
+		{name: "user does not exist", body: "12345678903", ordersErr: fmt.Errorf("add order: %w", service.ErrNoUser),
+			wantStatus: http.StatusUnauthorized, wantCalled: true},
 		{name: "storage down", body: "12345678903", ordersErr: errors.New("connection refused"),
 			wantStatus: http.StatusInternalServerError, wantCalled: true},
 		{name: "empty body", body: "", wantStatus: http.StatusBadRequest},

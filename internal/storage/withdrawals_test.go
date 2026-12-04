@@ -157,6 +157,18 @@ func TestStorage_Withdraw_ParallelNeverBelowZero(t *testing.T) {
 	requireBalance(t, st, ann, storage.Balance{Current: sum / 2, Withdrawn: allowed * sum})
 }
 
+// waitForLock returns once one query in the test's database waits for a lock.
+func waitForLock(t *testing.T, ctx context.Context, pool *pgxpool.Pool, msg string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := pool.QueryRow(ctx,
+			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+		).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, 5*time.Second, 10*time.Millisecond, msg)
+}
+
 func TestStorage_Withdraw_WaiterSeesWithdrawalInFlight(t *testing.T) {
 	pool := newPool(t)
 	st := storage.New(pool)
@@ -167,24 +179,44 @@ func TestStorage_Withdraw_WaiterSeesWithdrawalInFlight(t *testing.T) {
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-	_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR UPDATE`, ann)
+	_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, ann)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, `INSERT INTO withdrawals (user_id, order_number, sum) VALUES ($1, '101', 700)`, ann)
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
 	go func() { done <- st.Withdraw(ctx, ann, "102", 700) }()
-	require.Eventually(t, func() bool {
-		var waiting int
-		err := pool.QueryRow(ctx,
-			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-		).Scan(&waiting)
-		return err == nil && waiting == 1
-	}, 5*time.Second, 10*time.Millisecond, "the second withdrawal does not wait for the first")
+	waitForLock(t, ctx, pool, "the second withdrawal does not wait for the first")
 	require.NoError(t, tx.Commit(ctx))
 
 	assert.ErrorIs(t, <-done, storage.ErrNotEnoughPoints)
 	requireBalance(t, st, ann, storage.Balance{Current: 300, Withdrawn: 700})
+}
+
+func TestStorage_Withdraw_LockLetsUploadThrough(t *testing.T) {
+	pool := newPool(t)
+	st := storage.New(pool)
+	ann := newUser(t, st, "ann")
+	bob := newUser(t, st, "bob")
+	credit(t, st, pool, ann, "1", 1000)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// An uncommitted row with the same order number holds ann's withdrawal after it has locked her row.
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	_, err = tx.Exec(ctx, `INSERT INTO withdrawals (user_id, order_number, sum) VALUES ($1, '101', 100)`, bob)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- st.Withdraw(ctx, ann, "101", 700) }()
+	waitForLock(t, ctx, pool, "the withdrawal does not wait for the other one")
+
+	uploadCtx, cancelUpload := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelUpload()
+	assert.NoError(t, st.AddOrder(uploadCtx, ann, "2"))
+
+	require.NoError(t, tx.Rollback(ctx))
+	assert.NoError(t, <-done)
 }
 
 func TestStorage_WithdrawalsByUser_NewestFirst(t *testing.T) {

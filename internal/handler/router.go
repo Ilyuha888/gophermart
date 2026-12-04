@@ -46,7 +46,7 @@ func NewRouter(auth Auth, orders Orders, balance Balance, lg *slog.Logger) http.
 
 	r := chi.NewRouter()
 	// First, so it also records the 404s and 405s chi answers.
-	r.Use(WithLogging(lg))
+	r.Use(WithLogging(lg), WithGzip, WithBodyLimit)
 
 	r.Post("/api/user/register", h.register)
 	r.Post("/api/user/login", h.login)
