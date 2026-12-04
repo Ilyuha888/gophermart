@@ -103,6 +103,7 @@ func run() error {
 		Handler:           handler.NewRouter(auth, orders, balance, lg),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	serveErr := make(chan error, 1)
