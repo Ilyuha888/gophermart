@@ -7,11 +7,13 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Ilyuha888/gophermart/internal/handler"
 	"github.com/Ilyuha888/gophermart/internal/storage"
@@ -431,6 +433,171 @@ func TestRouter_Gzip_BadBodyIsLoggedAndNotPassedOn(t *testing.T) {
 			require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 			assert.Equal(t, ordersPath, entry["uri"])
 			assert.EqualValues(t, tt.wantStatus, entry["status"])
+		})
+	}
+}
+
+func TestWithGzip_Flush_SendsBodySoFar(t *testing.T) {
+	const first, second = `{"a":`, `1}`
+	tests := []struct {
+		name     string
+		gzip     bool
+		flush    func(w http.ResponseWriter) error
+		wantGzip bool
+	}{
+		{name: "gzip client, Flusher", gzip: true, flush: func(w http.ResponseWriter) error {
+			w.(http.Flusher).Flush()
+			return nil
+		}, wantGzip: true},
+		{name: "gzip client, ResponseController", gzip: true, flush: func(w http.ResponseWriter) error {
+			return http.NewResponseController(w).Flush()
+		}, wantGzip: true},
+		{name: "plain client, Flusher", flush: func(w http.ResponseWriter) error {
+			w.(http.Flusher).Flush()
+			return nil
+		}},
+		{name: "plain client, ResponseController", flush: func(w http.ResponseWriter) error {
+			return http.NewResponseController(w).Flush()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			rec := httptest.NewRecorder()
+			var sent []byte
+			inner := func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, first)
+				assert.NoError(t, tt.flush(w))
+				sent = bytes.Clone(rec.Body.Bytes())
+				_, _ = io.WriteString(w, second)
+			}
+			req := httptest.NewRequest(http.MethodGet, ordersPath, nil)
+			if tt.gzip {
+				req.Header.Set("Accept-Encoding", "gzip")
+			}
+
+			handler.WithLogging(slog.New(slog.NewTextHandler(&logs, nil)))(handler.WithGzip(http.HandlerFunc(inner))).ServeHTTP(rec, req)
+
+			res := rec.Result()
+			defer res.Body.Close()
+			body := readBody(t, res)
+			assert.True(t, rec.Flushed)
+			assert.Contains(t, logs.String(), "status=200")
+			if !tt.wantGzip {
+				assert.Empty(t, res.Header.Get("Content-Encoding"))
+				assert.Equal(t, first, string(sent))
+				assert.Equal(t, first+second, string(body))
+				return
+			}
+			assert.Equal(t, "gzip", res.Header.Get("Content-Encoding"))
+			zr, err := gzip.NewReader(bytes.NewReader(sent))
+			require.NoError(t, err)
+			got := make([]byte, len(first))
+			_, err = io.ReadFull(zr, got)
+			require.NoError(t, err, "what the flush sent does not decode to the first part")
+			assert.Equal(t, first, string(got))
+			assert.Equal(t, first+second, gunzipString(t, body))
+		})
+	}
+}
+
+func TestWithGzip_ResponseController_ReachesConnection(t *testing.T) {
+	tests := []struct {
+		name           string
+		acceptEncoding string
+		wantGzip       bool
+	}{
+		{name: "gzip client", acceptEncoding: "gzip", wantGzip: true},
+		{name: "plain client", acceptEncoding: "identity"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var deadlineErr, flushErr error
+			inner := func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"a":`)
+				rc := http.NewResponseController(w)
+				deadlineErr = rc.SetWriteDeadline(time.Now().Add(time.Minute))
+				flushErr = rc.Flush()
+				_, _ = io.WriteString(w, `1}`)
+			}
+			srv := httptest.NewServer(handler.WithLogging(slog.New(slog.DiscardHandler))(handler.WithGzip(http.HandlerFunc(inner))))
+			defer srv.Close()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+			require.NoError(t, err)
+			req.Header.Set("Accept-Encoding", tt.acceptEncoding)
+
+			res, err := http.DefaultTransport.RoundTrip(req)
+			require.NoError(t, err)
+			defer res.Body.Close()
+			body := readBody(t, res)
+			srv.Close()
+
+			assert.NoError(t, deadlineErr)
+			assert.NoError(t, flushErr)
+			if !tt.wantGzip {
+				assert.Empty(t, res.Header.Get("Content-Encoding"))
+				assert.Equal(t, `{"a":1}`, string(body))
+				return
+			}
+			assert.Equal(t, "gzip", res.Header.Get("Content-Encoding"))
+			assert.Equal(t, `{"a":1}`, gunzipString(t, body))
+		})
+	}
+}
+
+func TestWithGzip_Flush_BeforeFirstWriteKeepsEncoding(t *testing.T) {
+	tests := []struct {
+		name           string
+		acceptEncoding string
+		flush          func(w http.ResponseWriter) error
+		wantGzip       bool
+	}{
+		{name: "gzip client, Flusher", acceptEncoding: "gzip", flush: func(w http.ResponseWriter) error {
+			w.(http.Flusher).Flush()
+			return nil
+		}, wantGzip: true},
+		{name: "gzip client, ResponseController", acceptEncoding: "gzip", flush: func(w http.ResponseWriter) error {
+			return http.NewResponseController(w).Flush()
+		}, wantGzip: true},
+		{name: "plain client, Flusher", acceptEncoding: "identity", flush: func(w http.ResponseWriter) error {
+			w.(http.Flusher).Flush()
+			return nil
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs, serverLog bytes.Buffer
+			inner := func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, tt.flush(w))
+				_, _ = io.WriteString(w, `{"a":1}`)
+			}
+			srv := httptest.NewUnstartedServer(handler.WithLogging(slog.New(slog.NewTextHandler(&logs, nil)))(handler.WithGzip(http.HandlerFunc(inner))))
+			srv.Config.ErrorLog = log.New(&serverLog, "", 0)
+			srv.Start()
+			defer srv.Close()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+			require.NoError(t, err)
+			req.Header.Set("Accept-Encoding", tt.acceptEncoding)
+
+			res, err := http.DefaultTransport.RoundTrip(req)
+			require.NoError(t, err)
+			defer res.Body.Close()
+			body := readBody(t, res)
+			srv.Close()
+
+			assert.Equal(t, http.StatusOK, res.StatusCode)
+			assert.Empty(t, serverLog.String())
+			assert.Contains(t, logs.String(), "status=200")
+			if !tt.wantGzip {
+				assert.Empty(t, res.Header.Get("Content-Encoding"))
+				assert.Equal(t, `{"a":1}`, string(body))
+				return
+			}
+			assert.Equal(t, "gzip", res.Header.Get("Content-Encoding"))
+			assert.Equal(t, `{"a":1}`, gunzipString(t, body))
 		})
 	}
 }

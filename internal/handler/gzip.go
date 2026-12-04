@@ -17,7 +17,10 @@ type gzipResponseWriter struct {
 	decided bool
 }
 
-var _ http.ResponseWriter = (*gzipResponseWriter)(nil)
+var (
+	_ http.ResponseWriter = (*gzipResponseWriter)(nil)
+	_ http.Flusher        = (*gzipResponseWriter)(nil)
+)
 
 func (gw *gzipResponseWriter) Header() http.Header {
 	return gw.w.Header()
@@ -46,6 +49,25 @@ func (gw *gzipResponseWriter) WriteHeader(code int) {
 		}
 	}
 	gw.w.WriteHeader(code)
+}
+
+// Flush sends what the gzip writer holds, then the response itself. A Flush before any Write sends
+// the headers, so it has to decide on compression first, as Write does.
+func (gw *gzipResponseWriter) Flush() {
+	if !gw.decided {
+		gw.WriteHeader(http.StatusOK)
+	}
+	if gw.gz != nil {
+		_ = gw.gz.Flush()
+	}
+	if f, ok := gw.w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (gw *gzipResponseWriter) Unwrap() http.ResponseWriter {
+	return gw.w
 }
 
 // WithGzip reads gzipped requests and compresses JSON answers for clients that accept gzip. It
