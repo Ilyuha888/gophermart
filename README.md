@@ -12,7 +12,7 @@ decided; the code arrives in a stack of pull requests.
 
 Interactive design page, with a step-by-step walk through every request:
 [docs/index.html](docs/index.html) (source in the repo), also served at
-<https://ilyuha888.github.io/gophermart/> once the docs are merged to `master`.
+<https://ilyuha888.github.io/gophermart/>.
 
 The order of the code pull requests and what each must pass: [docs/PLAN.md](docs/PLAN.md).
 
@@ -47,11 +47,16 @@ flowchart LR
 
 The accrual poller takes orders that are not final from the database, so the database is the
 queue and a restart loses nothing. A worker pool asks the accrual system about them; a 429
-answer pauses the whole pool for the `Retry-After` time.
+answer pauses the whole pool for the `Retry-After` time, an hour at most.
 
 ## API
 
 All endpoints except register and login need the auth cookie; without it they answer 401.
+
+On any endpoint a body marked `Content-Encoding: gzip` that is not gzip gets 400, and any other
+encoding gets 415.
+
+Order numbers over 1000 digits get 422.
 
 | Endpoint | Codes |
 |---|---|
@@ -68,8 +73,9 @@ All endpoints except register and login need the auth cookie; without it they an
 | Flag | Environment variable | Meaning |
 |---|---|---|
 | `-a` | `RUN_ADDRESS` | address and port the service listens on |
-| `-d` | `DATABASE_URI` | PostgreSQL connection string |
-| `-r` | `ACCRUAL_SYSTEM_ADDRESS` | address of the accrual system |
+| `-d` | `DATABASE_URI` | PostgreSQL connection string; required, the service does not start without it |
+| `-r` | `ACCRUAL_SYSTEM_ADDRESS` | address of the accrual system; required, the service does not start without it |
+| `-log-level` | — | log level: `debug`, `info` (default), `warn`, `error` |
 | — | `JWT_SECRET` | key that signs auth tokens; required, the service does not start without it |
 
 ## Decisions
@@ -95,7 +101,7 @@ All endpoints except register and login need the auth cookie; without it they an
 - **D13 Packages:** `internal/handler`, `internal/service`, `internal/storage`,
   `internal/accrual`.
 - **D14 JWT secret:** required `JWT_SECRET` env var; CI sets it in the Test step of the
-  gophermart workflow, added together with the auth code.
+  gophermart workflow.
 
 ## Updating the template
 

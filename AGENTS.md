@@ -8,22 +8,28 @@ register, upload order numbers, see points the accrual system credits, and spend
 accrual system is a ready binary from the course. What the service does and every design
 decision: `README.md` and the interactive page `docs/index.html`.
 
-Module path is `github.com/Ilyuha888/gophermart`. `go.mod` comes with the first code PR.
+Module path is `github.com/Ilyuha888/gophermart`.
 
 ## Layout
-
-Directories marked *planned* do not exist yet; each appears with the PR that puts code in it.
 
 - `cmd/gophermart/` — entry point: flags and env, wiring, signal handling. Directory name is
   fixed by CI.
 - `cmd/accrual/` — the accrual system binaries from the template, one per OS. Not ours; do
   not edit.
-- `internal/handler/` *planned* — chi router, middleware (gzip, request log, auth cookie → JWT
+- `internal/logger/` — the `log/slog` logger, ported from metrics-alerting (D8).
+- `internal/retry/` — repeats an operation that failed with a temporary error, with pauses
+  of 1, 3 and 5 s; ported from metrics-alerting.
+- `internal/handler/` — chi router, middleware (gzip, request log, auth cookie → JWT
   → user id in the request context) and handlers: decode, map errors to HTTP codes, encode.
-- `internal/service/` *planned* — the rules: Luhn check, password hash (bcrypt), JWT, "enough
-  points?".
-- `internal/storage/` *planned* — SQL over pgx, transactions, goose migrations.
-- `internal/accrual/` *planned* — the poller (ticker, worker pool, 429 pauses the whole pool)
+- `internal/service/` — the rules: order numbers through the Luhn check, password hash
+  (bcrypt), JWT.
+- `internal/luhn/` — the Luhn check of order numbers, for uploads and withdrawals.
+- `internal/storage/` — SQL over pgx, transactions.
+- `internal/storage/database/` — opens the pgx pool, retrying the first connection, and
+  applies the goose migrations embedded from `migrations/`.
+- `internal/pgtest/` — test helper: a throwaway PostgreSQL database per test, from
+  `TEST_DATABASE_DSN`; tests skip without it.
+- `internal/accrual/` — the poller (ticker, worker pool, 429 pauses the whole pool)
   and the accrual HTTP client.
 - `docs/index.html` — the interactive design page, served by GitHub Pages from `/docs`.
 
@@ -34,17 +40,19 @@ directories, and an empty package is noise.
 
 ## Commands
 
-Once `go.mod` exists:
-
 ```sh
 go build -o cmd/gophermart/gophermart ./cmd/gophermart   # the binary CI tests
-go test ./...                                            # tests
+go test ./...                                            # tests; database tests skip
+TEST_DATABASE_DSN=postgres://postgres:postgres@localhost:5432/praktikum?sslmode=disable \
+  go test ./...                                          # database tests too, on a real PostgreSQL
 go test -cover ./...                                     # coverage, 60% required
 go vet ./...                                             # what CI runs, minus the Practicum vettool
 gofmt -l -w .                                            # format
 ```
 
-The service needs `JWT_SECRET` in its environment; it does not start without it (D14).
+The service needs `JWT_SECRET` in its environment (D14), a database URI, `-d` or
+`DATABASE_URI`, and the accrual system address, `-r` or `ACCRUAL_SYSTEM_ADDRESS`; it does not
+start without any of them.
 
 ## CI
 
@@ -55,7 +63,7 @@ Two workflows, both triggered by any pull request and by pushes to `main` or `ma
 - `gophermart.yml` — builds `cmd/gophermart/gophermart` from inside its directory, then
   `gophermarttest` starts that binary itself on `localhost:8080` with a PostgreSQL database
   URI, and starts the accrual binary `cmd/accrual/accrual_linux_amd64` on a random free port.
-  The Test step will also set `JWT_SECRET`; that edit lands with the auth code.
+  The Test step also sets `JWT_SECRET`.
 
 After a template update (see `README.md`), re-check that the Test step still sets
 `JWT_SECRET`.

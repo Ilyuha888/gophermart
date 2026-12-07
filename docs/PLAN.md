@@ -7,8 +7,7 @@ the previous branch. The course reviewer reviews the top PR; the owner merges th
 with a merge commit after the course accepts it. Design and decisions D1–D14: `README.md` and
 the [interactive page](index.html).
 
-After C4 the link to the top PR goes to the course for first feedback; the course asks for a
-first link within two weeks.
+After C7 the link to the top PR goes to the course.
 
 Every PR must keep these green: `go build ./...`, `go vet ./...`, `go test ./...`, `gofmt -l .`
 prints nothing, and the `go vet test` workflow (Practicum statictest).
@@ -23,9 +22,9 @@ CI run of each PR shows the real result.
 
 **Scope:** `go.mod`; config from flags and env: `-a`/`RUN_ADDRESS`, `-d`/`DATABASE_URI`,
 `-r`/`ACCRUAL_SYSTEM_ADDRESS`, and `JWT_SECRET` (required); `log/slog` logger; thin `main` calling
-`run() error`; an HTTP server on chi with no routes yet; graceful stop on SIGINT/SIGTERM;
-`JWT_SECRET` env in the Test step of `.github/workflows/gophermart.yml` (D14); English
-`cmd/gophermart/README.md`.
+`run() error`; an HTTP server on an empty `http.ServeMux`, so every path answers 404; graceful
+stop on SIGINT/SIGTERM; `JWT_SECRET` env in the Test step of `.github/workflows/gophermart.yml`
+(D14); English `cmd/gophermart/README.md`.
 
 **Acceptance:**
 - Without `JWT_SECRET` the binary exits with an error that names the variable.
@@ -58,7 +57,8 @@ metrics-alerting; a storage type with the queries the next PRs need, added as th
 
 ## C3 auth
 
-**Scope:** `POST /api/user/register` and `POST /api/user/login`; bcrypt hash (D7); a JWT with
+**Scope:** the chi router in place of the empty `http.ServeMux`; `POST /api/user/register` and
+`POST /api/user/login`; bcrypt hash (D7); a JWT with
 the user id, valid 24 h, signed with `github.com/golang-jwt/jwt/v5`, in an HttpOnly cookie (D2); auth middleware that checks the cookie and
 puts the user id in the request context.
 
@@ -95,8 +95,6 @@ orders are saved as NEW for the poller of C5.
 
 **Autotest:** expected red: orders stay NEW until C5 polls the accrual system.
 
-**Then:** the link to the top PR (C4) goes to the course for first feedback.
-
 ## C5 accrual
 
 **Scope:** accrual client `GET /api/orders/{number}`; a ticker that takes non-final orders
@@ -106,7 +104,7 @@ from the database and hands them to a worker pool (D3); 429 pauses the whole poo
 **Acceptance:**
 - Mapping as on the Data tab: 204 keeps NEW; REGISTERED and PROCESSING → PROCESSING; INVALID
   and PROCESSED are final; PROCESSED saves the accrual.
-- 429 with `Retry-After: N`: no worker sends a request for N seconds.
+- 429 with `Retry-After: N`: no worker sends a request for N seconds, an hour at most.
 - 500 or a network error: the order stays and is asked again on the next tick.
 - On SIGINT the poller stops; requests in flight finish; unfinished orders stay in the
   database for the next start.
@@ -131,7 +129,7 @@ worker can move forward.
 - Two withdrawals of one user at once cannot spend the same points: a test on a real
   PostgreSQL runs them in parallel and checks the balance never goes below 0.
 
-**New Go:** a transaction with a row lock (`SELECT … FOR UPDATE`) through pgx: begin, commit,
+**New Go:** a transaction with a row lock (`SELECT … FOR NO KEY UPDATE`) through pgx: begin, commit,
 rollback on every error path.
 
 **Autotest:** expected green: every endpoint of the task exists from here. The task says a
@@ -140,11 +138,10 @@ client may compress requests; if the autotest does, it stays red until gzip in C
 ## C7 finish
 
 **Scope:** gzip for requests and answers; test coverage at 60% or above; a doc comment on
-every exported identifier; optional integration tests against a real database and the accrual
-binary.
+every exported identifier; an integration test against a real database and the accrual binary.
 
 **Acceptance:**
-- A gzipped request is read; an answer is gzipped when the client sends
+- A gzipped request is read; a JSON answer is gzipped when the client sends
   `Accept-Encoding: gzip`.
 - `go test -coverprofile=cover.out ./... && go tool cover -func=cover.out` shows a total of
   60% or above.
